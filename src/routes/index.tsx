@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Camera, Video, Film, Sparkles, Sliders, Focus, Wand2, Share2,
   Settings, Zap, Aperture, Check, Play, Image as ImageIcon, Download
