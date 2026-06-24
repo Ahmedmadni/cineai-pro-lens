@@ -199,9 +199,9 @@ function Index() {
                 <p className="text-sm text-muted-foreground">Experience Cinema in Your Pocket</p>
               </div>
             </div>
-            <button className="w-full rounded-xl bg-[image:var(--gradient-gold)] py-4 text-base font-bold text-primary-foreground shadow-gold transition hover:opacity-95">
+            <Link to="/camera" className="block w-full rounded-xl bg-[image:var(--gradient-gold)] py-4 text-center text-base font-bold text-primary-foreground shadow-gold transition hover:opacity-95">
               ابدأ التصوير
-            </button>
+            </Link>
           </div>
         </div>
       </section>
