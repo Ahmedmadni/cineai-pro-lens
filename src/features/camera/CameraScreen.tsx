@@ -243,6 +243,10 @@ export function CameraScreen() {
             }}
           />
           {settings.grid && <GridOverlay />}
+          {settings.showComposition && (
+            <CompositionGuide mode={settings.mode} goldenRatio={settings.showGoldenRatio || settings.showComposition} />
+          )}
+          {settings.showLevel && <LevelIndicator tilt={tilt} />}
           {settings.focusPeaking && <FocusPeakingOverlay />}
           {settings.zebra && <ZebraOverlay />}
           <ModeGuide mode={settings.mode} recording={recording} />
@@ -258,6 +262,13 @@ export function CameraScreen() {
             </div>
           )}
           {settings.showHistogram && <Histogram data={histogram} />}
+          {settings.showReadiness && <CaptureReadiness analysis={analysis} tilt={tilt} settings={settings} />}
+          {settings.showClipping && <ClippingWarning analysis={analysis} />}
+          {settings.showExposureMeter && <ExposureMeter analysis={analysis} />}
+          {settings.showExposurePanel && (
+            <ExposurePanel settings={settings} zoom={zoom} exposure={exposure} recording={recording} />
+          )}
+          <AutoBadge active={settings.autoMode} status={auto.status} adjustments={auto.adjustments} />
           {settings.audioMonitor && isVideo && <AudioMeter level={audioLevel} />}
 
           {qrResult && settings.mode === "qr" && (
