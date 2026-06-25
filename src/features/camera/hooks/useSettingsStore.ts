@@ -28,6 +28,15 @@ export type Settings = {
   shutter: number | null;
   wb: number | null;
   focusManual: number | null;
+  // Pro HUD / assistants
+  autoMode: boolean;
+  showExposurePanel: boolean;
+  showExposureMeter: boolean;
+  showLevel: boolean;
+  showComposition: boolean;
+  showGoldenRatio: boolean;
+  showReadiness: boolean;
+  showClipping: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -54,6 +63,14 @@ export const DEFAULT_SETTINGS: Settings = {
   shutter: null,
   wb: null,
   focusManual: null,
+  autoMode: true,
+  showExposurePanel: true,
+  showExposureMeter: true,
+  showLevel: false,
+  showComposition: false,
+  showGoldenRatio: false,
+  showReadiness: true,
+  showClipping: true,
 };
 
 function load<T>(key: string, fallback: T): T {
