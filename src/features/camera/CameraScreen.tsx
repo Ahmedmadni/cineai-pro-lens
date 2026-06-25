@@ -205,6 +205,11 @@ export function CameraScreen() {
         timerSec={settings.timerSec} onCycleTimer={cycleTimer}
         hdr={settings.hdr} onToggleHdr={() => update("hdr", !settings.hdr)}
         showHistogram={settings.showHistogram} onToggleHistogram={() => update("showHistogram", !settings.showHistogram)}
+        showLevel={settings.showLevel} onToggleLevel={() => update("showLevel", !settings.showLevel)}
+        showComposition={settings.showComposition} onToggleComposition={() => update("showComposition", !settings.showComposition)}
+        showReadiness={settings.showReadiness} onToggleReadiness={() => update("showReadiness", !settings.showReadiness)}
+        showExposurePanel={settings.showExposurePanel} onToggleExposurePanel={() => update("showExposurePanel", !settings.showExposurePanel)}
+        autoMode={settings.autoMode} onToggleAuto={() => update("autoMode", !settings.autoMode)}
         resolution={settings.resolution} fps={settings.fps}
         onOpenSettings={() => setShowSettings(true)}
         onOpenPresets={() => setShowPresets(true)}
