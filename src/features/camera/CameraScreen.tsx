@@ -93,7 +93,16 @@ export function CameraScreen() {
   });
 
   const audioLevel = useAudioMeter(streamRef.current, settings.audioMonitor && isVideo);
-  const histogram = useHistogram(videoRef, settings.showHistogram && ready);
+  // Histogram is always sampled (cheap) so the analysis HUD, AUTO mode, and clipping warnings stay live.
+  const histogramAnalysisActive =
+    ready && (
+      settings.showHistogram || settings.showExposureMeter ||
+      settings.showReadiness || settings.showClipping || settings.autoMode
+    );
+  const histogram = useHistogram(videoRef, histogramAnalysisActive);
+  const analysis = useSceneAnalysis(histogram);
+  const tilt = useDeviceTilt(settings.showLevel || settings.showReadiness);
+  const auto = useAutoMode(settings, analysis, update);
   const qr = useQrScanner(videoRef, settings.mode === "qr" && ready);
 
   useEffect(() => { if (qr.result) setQrResult(qr.result); }, [qr.result]);
