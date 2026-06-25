@@ -22,6 +22,16 @@ import { Histogram } from "./components/overlays/Histogram";
 import { AudioMeter } from "./components/overlays/AudioMeter";
 import { FocusPeakingOverlay, ZebraOverlay } from "./components/overlays/EffectsOverlay";
 import { ModeGuide } from "./components/overlays/ModeOverlays";
+import { ExposurePanel } from "./components/overlays/ExposurePanel";
+import { ExposureMeter } from "./components/overlays/ExposureMeter";
+import { LevelIndicator } from "./components/overlays/LevelIndicator";
+import { CompositionGuide } from "./components/overlays/CompositionGuide";
+import { CaptureReadiness } from "./components/overlays/CaptureReadiness";
+import { ClippingWarning } from "./components/overlays/ClippingWarning";
+import { AutoBadge } from "./components/overlays/AutoBadge";
+import { useSceneAnalysis } from "./hooks/useSceneAnalysis";
+import { useDeviceTilt } from "./hooks/useDeviceTilt";
+import { useAutoMode } from "./hooks/useAutoMode";
 import { SettingsSheet } from "./components/sheets/SettingsSheet";
 import { ManualSheet } from "./components/sheets/ManualSheet";
 import { PresetsSheet } from "./components/sheets/PresetsSheet";
@@ -83,7 +93,16 @@ export function CameraScreen() {
   });
 
   const audioLevel = useAudioMeter(streamRef.current, settings.audioMonitor && isVideo);
-  const histogram = useHistogram(videoRef, settings.showHistogram && ready);
+  // Histogram is always sampled (cheap) so the analysis HUD, AUTO mode, and clipping warnings stay live.
+  const histogramAnalysisActive =
+    ready && (
+      settings.showHistogram || settings.showExposureMeter ||
+      settings.showReadiness || settings.showClipping || settings.autoMode
+    );
+  const histogram = useHistogram(videoRef, histogramAnalysisActive);
+  const analysis = useSceneAnalysis(histogram);
+  const tilt = useDeviceTilt(settings.showLevel || settings.showReadiness);
+  const auto = useAutoMode(settings, analysis, update);
   const qr = useQrScanner(videoRef, settings.mode === "qr" && ready);
 
   useEffect(() => { if (qr.result) setQrResult(qr.result); }, [qr.result]);
@@ -186,6 +205,11 @@ export function CameraScreen() {
         timerSec={settings.timerSec} onCycleTimer={cycleTimer}
         hdr={settings.hdr} onToggleHdr={() => update("hdr", !settings.hdr)}
         showHistogram={settings.showHistogram} onToggleHistogram={() => update("showHistogram", !settings.showHistogram)}
+        showLevel={settings.showLevel} onToggleLevel={() => update("showLevel", !settings.showLevel)}
+        showComposition={settings.showComposition} onToggleComposition={() => update("showComposition", !settings.showComposition)}
+        showReadiness={settings.showReadiness} onToggleReadiness={() => update("showReadiness", !settings.showReadiness)}
+        showExposurePanel={settings.showExposurePanel} onToggleExposurePanel={() => update("showExposurePanel", !settings.showExposurePanel)}
+        autoMode={settings.autoMode} onToggleAuto={() => update("autoMode", !settings.autoMode)}
         resolution={settings.resolution} fps={settings.fps}
         onOpenSettings={() => setShowSettings(true)}
         onOpenPresets={() => setShowPresets(true)}
@@ -219,6 +243,10 @@ export function CameraScreen() {
             }}
           />
           {settings.grid && <GridOverlay />}
+          {settings.showComposition && (
+            <CompositionGuide mode={settings.mode} goldenRatio={settings.showGoldenRatio || settings.showComposition} />
+          )}
+          {settings.showLevel && <LevelIndicator tilt={tilt} />}
           {settings.focusPeaking && <FocusPeakingOverlay />}
           {settings.zebra && <ZebraOverlay />}
           <ModeGuide mode={settings.mode} recording={recording} />
@@ -234,6 +262,13 @@ export function CameraScreen() {
             </div>
           )}
           {settings.showHistogram && <Histogram data={histogram} />}
+          {settings.showReadiness && <CaptureReadiness analysis={analysis} tilt={tilt} settings={settings} />}
+          {settings.showClipping && <ClippingWarning analysis={analysis} />}
+          {settings.showExposureMeter && <ExposureMeter analysis={analysis} />}
+          {settings.showExposurePanel && (
+            <ExposurePanel settings={settings} zoom={zoom} exposure={exposure} recording={recording} />
+          )}
+          <AutoBadge active={settings.autoMode} status={auto.status} adjustments={auto.adjustments} />
           {settings.audioMonitor && isVideo && <AudioMeter level={audioLevel} />}
 
           {qrResult && settings.mode === "qr" && (
