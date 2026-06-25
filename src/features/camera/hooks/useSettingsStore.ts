@@ -1,0 +1,142 @@
+import { useEffect, useState, useCallback } from "react";
+import type { Preset, Mode, Ratio, ResolutionKey } from "../types";
+
+const STORAGE_KEY = "cineai:settings:v1";
+const PRESETS_KEY = "cineai:presets:v1";
+
+export type Settings = {
+  mode: Mode;
+  filterId: string;
+  filterIntensity: number;
+  filterCategory: string;
+  resolution: ResolutionKey;
+  fps: number;
+  bitrate: number;
+  ratio: Ratio;
+  grid: boolean;
+  mirror: boolean;
+  micOn: boolean;
+  audioMonitor: boolean;
+  timerSec: number;
+  stabilization: boolean;
+  hdr: boolean;
+  raw: boolean;
+  showHistogram: boolean;
+  focusPeaking: boolean;
+  zebra: boolean;
+  iso: number | null;
+  shutter: number | null;
+  wb: number | null;
+  focusManual: number | null;
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  mode: "photo",
+  filterId: "none",
+  filterIntensity: 1,
+  filterCategory: "all",
+  resolution: "1080",
+  fps: 30,
+  bitrate: 24_000_000,
+  ratio: "9:16",
+  grid: false,
+  mirror: true,
+  micOn: true,
+  audioMonitor: false,
+  timerSec: 0,
+  stabilization: true,
+  hdr: false,
+  raw: false,
+  showHistogram: false,
+  focusPeaking: false,
+  zebra: false,
+  iso: null,
+  shutter: null,
+  wb: null,
+  focusManual: null,
+};
+
+function load<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function save(key: string, value: unknown) {
+  if (typeof window === "undefined") return;
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* quota */ }
+}
+
+export function useSettingsStore() {
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    setSettings(load(STORAGE_KEY, DEFAULT_SETTINGS));
+    setPresets(load<Preset[]>(PRESETS_KEY, []));
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => { if (hydrated) save(STORAGE_KEY, settings); }, [settings, hydrated]);
+  useEffect(() => { if (hydrated) save(PRESETS_KEY, presets); }, [presets, hydrated]);
+
+  const update = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
+    setSettings((s) => ({ ...s, [key]: value }));
+  }, []);
+
+  const reset = useCallback(() => setSettings(DEFAULT_SETTINGS), []);
+
+  const savePreset = useCallback((name: string) => {
+    const p: Preset = {
+      id: crypto.randomUUID(),
+      name,
+      mode: settings.mode,
+      filterId: settings.filterId,
+      filterIntensity: settings.filterIntensity,
+      resolution: settings.resolution,
+      fps: settings.fps,
+      bitrate: settings.bitrate,
+      ratio: settings.ratio,
+      iso: settings.iso,
+      shutter: settings.shutter,
+      wb: settings.wb,
+      exposure: 0,
+      zoom: 1,
+      stabilization: settings.stabilization,
+      hdr: settings.hdr,
+      raw: settings.raw,
+    };
+    setPresets((p2) => [p, ...p2]);
+    return p;
+  }, [settings]);
+
+  const applyPreset = useCallback((p: Preset) => {
+    setSettings((s) => ({
+      ...s,
+      mode: p.mode,
+      filterId: p.filterId,
+      filterIntensity: p.filterIntensity,
+      resolution: p.resolution,
+      fps: p.fps,
+      bitrate: p.bitrate,
+      ratio: p.ratio,
+      iso: p.iso,
+      shutter: p.shutter,
+      wb: p.wb,
+      stabilization: p.stabilization,
+      hdr: p.hdr,
+      raw: p.raw,
+    }));
+  }, []);
+
+  const deletePreset = useCallback((id: string) => {
+    setPresets((arr) => arr.filter((x) => x.id !== id));
+  }, []);
+
+  return { settings, update, reset, presets, savePreset, applyPreset, deletePreset };
+}
