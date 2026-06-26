@@ -1,4 +1,4 @@
-import { Mic, MicOff, SwitchCamera, Maximize2, Activity, Image, Volume2 } from "lucide-react";
+import { Mic, MicOff, SwitchCamera, Maximize2, Activity, Image, Volume2, Scan, ScanLine, AlertTriangle } from "lucide-react";
 import { Sheet, Section, Chips, Chip, Toggle } from "./Sheet";
 import { RESOLUTIONS, FPS_OPTIONS, BITRATE_OPTIONS, RATIOS, TIMER_OPTIONS } from "../../constants/specs";
 import type { Settings } from "../../hooks/useSettingsStore";
@@ -66,8 +66,43 @@ export function SettingsSheet({ onClose, settings, update, reset }: Props) {
           <Toggle label="هيستوغرام مباشر" icon={<Activity className="h-4 w-4" />} value={settings.showHistogram} onChange={(v) => update("showHistogram", v)} />
           <Toggle label="ذروة التركيز (Focus Peaking)" icon={<Image className="h-4 w-4" />} value={settings.focusPeaking} onChange={(v) => update("focusPeaking", v)} />
           <Toggle label="خطوط الزيبرا (Zebra)" icon={<Image className="h-4 w-4" />} value={settings.zebra} onChange={(v) => update("zebra", v)} />
+          {settings.zebra && (
+            <RangeRow
+              label="عتبة الزيبرا"
+              value={settings.zebraThreshold}
+              min={150} max={255} step={1}
+              onChange={(v) => update("zebraThreshold", v)}
+              format={(v) => `${v}/255`}
+            />
+          )}
+          <Toggle label="تنبيه احتراق السطوع" icon={<AlertTriangle className="h-4 w-4" />} value={settings.showClipping} onChange={(v) => update("showClipping", v)} />
+          <RangeRow
+            label="عتبة احتراق السطوع"
+            value={settings.clipThreshold}
+            min={200} max={255} step={1}
+            onChange={(v) => update("clipThreshold", v)}
+            format={(v) => `${v}/255`}
+          />
+          <Toggle label="تنبيه فقد الظلال" icon={<AlertTriangle className="h-4 w-4" />} value={settings.shadowsClip} onChange={(v) => update("shadowsClip", v)} />
+          {settings.shadowsClip && (
+            <RangeRow
+              label="عتبة الظلال"
+              value={settings.shadowThreshold}
+              min={0} max={40} step={1}
+              onChange={(v) => update("shadowThreshold", v)}
+              format={(v) => `${v}/255`}
+            />
+          )}
         </div>
       </Section>
+
+      <Section title="الكشف الذكي">
+        <div className="space-y-2">
+          <Toggle label="كشف الوجه ومحاذاة العيون" icon={<Scan className="h-4 w-4" />} value={settings.faceDetection} onChange={(v) => update("faceDetection", v)} />
+          <Toggle label="كشف حواف المستند (وضع Document)" icon={<ScanLine className="h-4 w-4" />} value={settings.docEdges} onChange={(v) => update("docEdges", v)} />
+        </div>
+      </Section>
+
 
       <Section title="جودة الفيديو والصوت">
         <div className="space-y-2">
@@ -88,5 +123,27 @@ export function SettingsSheet({ onClose, settings, update, reset }: Props) {
         قد لا تتوفر بعض الخيارات حسب الجهاز والمتصفح. تُحفظ كل الإعدادات تلقائياً.
       </p>
     </Sheet>
+  );
+}
+
+function RangeRow({
+  label, value, min, max, step, onChange, format,
+}: {
+  label: string; value: number; min: number; max: number; step: number;
+  onChange: (v: number) => void; format?: (v: number) => string;
+}) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
+      <div className="mb-1.5 flex items-center justify-between text-xs">
+        <span className="text-white/80">{label}</span>
+        <span className="font-bold text-white tabular-nums">{format ? format(value) : value}</span>
+      </div>
+      <input
+        type="range"
+        min={min} max={max} step={step} value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-primary"
+      />
+    </div>
   );
 }

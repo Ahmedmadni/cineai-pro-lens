@@ -20,7 +20,12 @@ import { VerticalSlider } from "./components/controls/VerticalSlider";
 import { GridOverlay } from "./components/overlays/GridOverlay";
 import { Histogram } from "./components/overlays/Histogram";
 import { AudioMeter } from "./components/overlays/AudioMeter";
-import { FocusPeakingOverlay, ZebraOverlay } from "./components/overlays/EffectsOverlay";
+import { FocusPeakingOverlay } from "./components/overlays/EffectsOverlay";
+import { ZebraClipOverlay } from "./components/overlays/ZebraClipOverlay";
+import { FaceOverlay } from "./components/overlays/FaceOverlay";
+import { DocumentEdgesOverlay } from "./components/overlays/DocumentEdgesOverlay";
+import { useFaceDetection } from "./hooks/useFaceDetection";
+import { useDocumentEdges } from "./hooks/useDocumentEdges";
 import { ModeGuide } from "./components/overlays/ModeOverlays";
 import { ExposurePanel } from "./components/overlays/ExposurePanel";
 import { ExposureMeter } from "./components/overlays/ExposureMeter";
@@ -104,6 +109,14 @@ export function CameraScreen() {
   const tilt = useDeviceTilt(settings.showLevel || settings.showReadiness);
   const auto = useAutoMode(settings, analysis, update);
   const qr = useQrScanner(videoRef, settings.mode === "qr" && ready);
+
+  // Smart detection
+  const wantFaces = settings.faceDetection &&
+    ["portrait", "beauty", "photo", "video", "pro"].includes(settings.mode);
+  const faces = useFaceDetection(videoRef, wantFaces && ready, 4);
+  const wantDocEdges = settings.docEdges && settings.mode === "doc";
+  const docEdges = useDocumentEdges(videoRef, wantDocEdges && ready, 3);
+  const mirroredPreview = facing === "user" && settings.mirror;
 
   useEffect(() => { if (qr.result) setQrResult(qr.result); }, [qr.result]);
 
@@ -248,7 +261,26 @@ export function CameraScreen() {
           )}
           {settings.showLevel && <LevelIndicator tilt={tilt} />}
           {settings.focusPeaking && <FocusPeakingOverlay />}
-          {settings.zebra && <ZebraOverlay />}
+          <ZebraClipOverlay
+            videoRef={videoRef}
+            zebraEnabled={settings.zebra}
+            zebraThreshold={settings.zebraThreshold}
+            clipEnabled={settings.showClipping}
+            clipThreshold={settings.clipThreshold}
+            shadowsEnabled={settings.shadowsClip}
+            shadowThreshold={settings.shadowThreshold}
+            mirrored={mirroredPreview}
+          />
+          {wantFaces && faces.supported && (
+            <FaceOverlay faces={faces.faces} mirrored={mirroredPreview} />
+          )}
+          {wantDocEdges && (
+            <DocumentEdgesOverlay
+              auto={docEdges.auto}
+              confidence={docEdges.confidence}
+              defaultQuad={docEdges.defaultQuad}
+            />
+          )}
           <ModeGuide mode={settings.mode} recording={recording} />
           {countdown > 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
