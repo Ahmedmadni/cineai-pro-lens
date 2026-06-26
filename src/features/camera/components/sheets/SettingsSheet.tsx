@@ -1,4 +1,4 @@
-import { Mic, MicOff, SwitchCamera, Maximize2, Activity, Image, Volume2 } from "lucide-react";
+import { Mic, MicOff, SwitchCamera, Maximize2, Activity, Image, Volume2, Scan, ScanLine, AlertTriangle } from "lucide-react";
 import { Sheet, Section, Chips, Chip, Toggle } from "./Sheet";
 import { RESOLUTIONS, FPS_OPTIONS, BITRATE_OPTIONS, RATIOS, TIMER_OPTIONS } from "../../constants/specs";
 import type { Settings } from "../../hooks/useSettingsStore";
