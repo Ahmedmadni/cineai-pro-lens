@@ -37,6 +37,14 @@ export type Settings = {
   showGoldenRatio: boolean;
   showReadiness: boolean;
   showClipping: boolean;
+  // Live exposure overlays
+  zebraThreshold: number;          // 0..255 (default 235)
+  clipThreshold: number;           // 0..255 (default 250)
+  shadowsClip: boolean;            // show shadow clipping in blue
+  shadowThreshold: number;         // 0..255 (default 6)
+  // Smart detection
+  faceDetection: boolean;          // auto in portrait/beauty
+  docEdges: boolean;               // auto in doc
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -71,6 +79,12 @@ export const DEFAULT_SETTINGS: Settings = {
   showGoldenRatio: false,
   showReadiness: true,
   showClipping: true,
+  zebraThreshold: 235,
+  clipThreshold: 250,
+  shadowsClip: false,
+  shadowThreshold: 6,
+  faceDetection: true,
+  docEdges: true,
 };
 
 function load<T>(key: string, fallback: T): T {
