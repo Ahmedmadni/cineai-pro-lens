@@ -1,0 +1,64 @@
+import { Video, Maximize2, Mic, MicOff } from "lucide-react";
+import { FloatingPanel, PanelChip, PanelSection, PanelToggle } from "../shell/FloatingPanel";
+import { BITRATE_OPTIONS, FPS_OPTIONS, RATIOS, RESOLUTIONS } from "../../constants/specs";
+import type { Settings } from "../../hooks/useSettingsStore";
+
+type Props = {
+  orientation: "portrait" | "landscape";
+  settings: Settings;
+  update: <K extends keyof Settings>(k: K, v: Settings[K]) => void;
+  onClose: () => void;
+};
+
+export function VideoPanel(p: Props) {
+  return (
+    <FloatingPanel title="إعدادات الفيديو" icon={<Video className="h-4 w-4" />} orientation={p.orientation} onClose={p.onClose}>
+      <PanelSection title="الدقة">
+        <div className="flex flex-wrap gap-1.5">
+          {(Object.keys(RESOLUTIONS) as (keyof typeof RESOLUTIONS)[]).map((k) => (
+            <PanelChip key={k} active={p.settings.resolution === k} onClick={() => p.update("resolution", k)}>
+              {RESOLUTIONS[k].label} · {RESOLUTIONS[k].w}×{RESOLUTIONS[k].h}
+            </PanelChip>
+          ))}
+        </div>
+      </PanelSection>
+
+      <PanelSection title="معدل الإطارات (FPS)">
+        <div className="flex flex-wrap gap-1.5">
+          {FPS_OPTIONS.map((v) => (
+            <PanelChip key={v} active={p.settings.fps === v} onClick={() => p.update("fps", v)}>{v} fps</PanelChip>
+          ))}
+        </div>
+      </PanelSection>
+
+      <PanelSection title="نسبة الإطار">
+        <div className="flex flex-wrap gap-1.5">
+          {RATIOS.map((r) => (
+            <PanelChip key={r.id} active={p.settings.ratio === r.id} onClick={() => p.update("ratio", r.id)}>
+              <Maximize2 className="h-3 w-3" /> {r.label}
+            </PanelChip>
+          ))}
+        </div>
+      </PanelSection>
+
+      <PanelSection title="جودة الفيديو (Bitrate)">
+        <div className="flex flex-wrap gap-1.5">
+          {BITRATE_OPTIONS.map((b) => (
+            <PanelChip key={b.id} active={p.settings.bitrate === b.value} onClick={() => p.update("bitrate", b.value)}>
+              {b.label} · {(b.value / 1_000_000).toFixed(0)} Mbps
+            </PanelChip>
+          ))}
+        </div>
+      </PanelSection>
+
+      <PanelSection title="الصوت">
+        <div className="space-y-2">
+          <PanelToggle label="الميكروفون" icon={p.settings.micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+            value={p.settings.micOn} onChange={(v) => p.update("micOn", v)} />
+          <PanelToggle label="مراقبة مستوى الصوت" value={p.settings.audioMonitor} onChange={(v) => p.update("audioMonitor", v)} />
+          <PanelToggle label="تثبيت الصورة" value={p.settings.stabilization} onChange={(v) => p.update("stabilization", v)} />
+        </div>
+      </PanelSection>
+    </FloatingPanel>
+  );
+}

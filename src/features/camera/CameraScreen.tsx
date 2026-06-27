@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Sun, ZoomIn, Sliders } from "lucide-react";
 import type { Capture, Facing, FilterCategory, Mode } from "./types";
 import { useSettingsStore } from "./hooks/useSettingsStore";
 import { useCameraStream } from "./hooks/useCameraStream";
@@ -9,14 +8,21 @@ import { useAudioMeter } from "./hooks/useAudioMeter";
 import { useHistogram } from "./hooks/useHistogram";
 import { useOrientation } from "./hooks/useOrientation";
 import { useQrScanner } from "./hooks/useQrScanner";
+import { useAutoHide } from "./hooks/useAutoHide";
+import { useFaceDetection } from "./hooks/useFaceDetection";
+import { useDocumentEdges } from "./hooks/useDocumentEdges";
+import { useSceneAnalysis } from "./hooks/useSceneAnalysis";
+import { useDeviceTilt } from "./hooks/useDeviceTilt";
+import { useAutoMode } from "./hooks/useAutoMode";
 import { FILTERS, withIntensity } from "./constants/filters";
 import { getMode } from "./constants/modes";
 import { ratioAspect, TIMER_OPTIONS } from "./constants/specs";
-import { TopBar } from "./components/controls/TopBar";
-import { ModeSelector } from "./components/controls/ModeSelector";
-import { FilterStrip } from "./components/controls/FilterStrip";
-import { BottomBar } from "./components/controls/BottomBar";
-import { VerticalSlider } from "./components/controls/VerticalSlider";
+
+import { ProTopBar } from "./components/shell/ProTopBar";
+import { ToolDock, type ToolKey } from "./components/shell/ToolDock";
+import { ModeSegmented } from "./components/shell/ModeSegmented";
+import { CaptureRow } from "./components/shell/CaptureRow";
+
 import { GridOverlay } from "./components/overlays/GridOverlay";
 import { Histogram } from "./components/overlays/Histogram";
 import { AudioMeter } from "./components/overlays/AudioMeter";
@@ -24,8 +30,6 @@ import { FocusPeakingOverlay } from "./components/overlays/EffectsOverlay";
 import { ZebraClipOverlay } from "./components/overlays/ZebraClipOverlay";
 import { FaceOverlay } from "./components/overlays/FaceOverlay";
 import { DocumentEdgesOverlay } from "./components/overlays/DocumentEdgesOverlay";
-import { useFaceDetection } from "./hooks/useFaceDetection";
-import { useDocumentEdges } from "./hooks/useDocumentEdges";
 import { ModeGuide } from "./components/overlays/ModeOverlays";
 import { ExposurePanel } from "./components/overlays/ExposurePanel";
 import { ExposureMeter } from "./components/overlays/ExposureMeter";
@@ -34,11 +38,16 @@ import { CompositionGuide } from "./components/overlays/CompositionGuide";
 import { CaptureReadiness } from "./components/overlays/CaptureReadiness";
 import { ClippingWarning } from "./components/overlays/ClippingWarning";
 import { AutoBadge } from "./components/overlays/AutoBadge";
-import { useSceneAnalysis } from "./hooks/useSceneAnalysis";
-import { useDeviceTilt } from "./hooks/useDeviceTilt";
-import { useAutoMode } from "./hooks/useAutoMode";
+
+import { FiltersPanel } from "./components/panels/FiltersPanel";
+import { LightPanel } from "./components/panels/LightPanel";
+import { FocusPanel } from "./components/panels/FocusPanel";
+import { VideoPanel } from "./components/panels/VideoPanel";
+import { AIPanel } from "./components/panels/AIPanel";
+import { ProPanel } from "./components/panels/ProPanel";
+import { ModePickerPanel } from "./components/panels/ModePickerPanel";
+
 import { SettingsSheet } from "./components/sheets/SettingsSheet";
-import { ManualSheet } from "./components/sheets/ManualSheet";
 import { PresetsSheet } from "./components/sheets/PresetsSheet";
 import { GalleryViewer } from "./components/gallery/GalleryViewer";
 
@@ -55,8 +64,10 @@ export function CameraScreen() {
   const [zoom, setZoom] = useState(1);
   const [exposure, setExposure] = useState(0);
   const [flash, setFlash] = useState(false);
+
+  const [activeTool, setActiveTool] = useState<ToolKey | null>(null);
+  const [showAllModes, setShowAllModes] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [showManual, setShowManual] = useState(false);
   const [showPresets, setShowPresets] = useState(false);
   const [qrResult, setQrResult] = useState<string | null>(null);
   const timelapseStopRef = useRef<(() => void) | null>(null);
@@ -69,7 +80,6 @@ export function CameraScreen() {
     [filterDef, settings.filterIntensity],
   );
 
-  // Effective FPS depends on mode (slowmo → high capture, hyperlapse → low)
   const effectiveFps = useMemo(() => {
     if (settings.mode === "slowmo") return Math.max(settings.fps, 60);
     if (settings.mode === "hyperlapse") return 30;
@@ -77,15 +87,10 @@ export function CameraScreen() {
   }, [settings.mode, settings.fps]);
 
   const { videoRef, streamRef, error, ready, caps, start, applyConstraints } = useCameraStream({
-    facing,
-    resolution: settings.resolution,
-    fps: effectiveFps,
-    audio: isVideo && settings.micOn,
+    facing, resolution: settings.resolution, fps: effectiveFps, audio: isVideo && settings.micOn,
   });
 
-  const onCapture = useCallback((c: Capture) => {
-    setCaptures((arr) => [c, ...arr]);
-  }, []);
+  const onCapture = useCallback((c: Capture) => setCaptures((arr) => [c, ...arr]), []);
 
   const { snap, burst, startTimelapse, hdr, longExposure } = useCapture({
     videoRef, filterCss, filterName: filterDef.name,
@@ -98,19 +103,15 @@ export function CameraScreen() {
   });
 
   const audioLevel = useAudioMeter(streamRef.current, settings.audioMonitor && isVideo);
-  // Histogram is always sampled (cheap) so the analysis HUD, AUTO mode, and clipping warnings stay live.
   const histogramAnalysisActive =
-    ready && (
-      settings.showHistogram || settings.showExposureMeter ||
-      settings.showReadiness || settings.showClipping || settings.autoMode
-    );
+    ready && (settings.showHistogram || settings.showExposureMeter ||
+      settings.showReadiness || settings.showClipping || settings.autoMode);
   const histogram = useHistogram(videoRef, histogramAnalysisActive);
   const analysis = useSceneAnalysis(histogram);
   const tilt = useDeviceTilt(settings.showLevel || settings.showReadiness);
   const auto = useAutoMode(settings, analysis, update);
   const qr = useQrScanner(videoRef, settings.mode === "qr" && ready);
 
-  // Smart detection
   const wantFaces = settings.faceDetection &&
     ["portrait", "beauty", "photo", "video", "pro"].includes(settings.mode);
   const faces = useFaceDetection(videoRef, wantFaces && ready, 4);
@@ -120,7 +121,6 @@ export function CameraScreen() {
 
   useEffect(() => { if (qr.result) setQrResult(qr.result); }, [qr.result]);
 
-  // Apply zoom/exposure/torch via constraints
   useEffect(() => {
     const adv: MediaTrackConstraintSet[] = [];
     if (caps.zoom) adv.push({ zoom } as MediaTrackConstraintSet);
@@ -133,20 +133,12 @@ export function CameraScreen() {
     void applyConstraints(adv);
   }, [zoom, exposure, flash, caps, settings.iso, settings.shutter, settings.wb, settings.focusManual, applyConstraints]);
 
-  // Reset zoom/exp when stream restarts
   useEffect(() => { if (ready) { setZoom(1); setExposure(0); } }, [ready]);
-
-  // Stop active timelapse on mode change
-  useEffect(() => {
-    return () => { timelapseStopRef.current?.(); timelapseStopRef.current = null; };
-  }, [settings.mode]);
+  useEffect(() => () => { timelapseStopRef.current?.(); timelapseStopRef.current = null; }, [settings.mode]);
 
   const triggerShutter = useCallback(async () => {
     if (busy) return;
-    if (isVideo) {
-      if (recording) stopRec(); else startRec();
-      return;
-    }
+    if (isVideo) { if (recording) stopRec(); else startRec(); return; }
     const runCapture = async () => {
       setFlashOverlay(true);
       setTimeout(() => setFlashOverlay(false), 150);
@@ -166,8 +158,7 @@ export function CameraScreen() {
             const original = settings.filterId;
             const variants = ["none", "hollywood", "bw", "kodak"];
             for (const v of variants) { update("filterId", v); await new Promise((r) => setTimeout(r, 60)); await snap("multishot"); }
-            update("filterId", original);
-            break;
+            update("filterId", original); break;
           }
           default: await snap();
         }
@@ -176,14 +167,9 @@ export function CameraScreen() {
     if (settings.timerSec > 0) {
       setCountdown(settings.timerSec);
       const id = setInterval(() => {
-        setCountdown((n) => {
-          if (n <= 1) { clearInterval(id); void runCapture(); return 0; }
-          return n - 1;
-        });
+        setCountdown((n) => { if (n <= 1) { clearInterval(id); void runCapture(); return 0; } return n - 1; });
       }, 1000);
-    } else {
-      void runCapture();
-    }
+    } else { void runCapture(); }
   }, [busy, isVideo, recording, startRec, stopRec, settings, modeDef, burst, hdr, longExposure, startTimelapse, snap, update]);
 
   const flipCamera = () => setFacing((f) => (f === "user" ? "environment" : "user"));
@@ -191,13 +177,11 @@ export function CameraScreen() {
 
   const removeCapture = (id: string) => {
     setCaptures((c) => {
-      const target = c.find((x) => x.id === id);
-      if (target) URL.revokeObjectURL(target.url);
+      const t = c.find((x) => x.id === id); if (t) URL.revokeObjectURL(t.url);
       return c.filter((x) => x.id !== id);
     });
     if (preview?.id === id) setPreview(null);
   };
-
   const downloadCapture = (cap: Capture) => {
     const a = document.createElement("a");
     a.href = cap.url;
@@ -205,45 +189,46 @@ export function CameraScreen() {
     a.click();
   };
 
-  const formatTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  // Auto-hide UI chrome
+  const anyPanelOpen = !!activeTool || showSettings || showPresets || showAllModes || !!preview;
+  const autoHide = useAutoHide(3500, !anyPanelOpen && !recording);
+  const showChrome = autoHide.visible;
 
   const aspect = ratioAspect(settings.ratio);
-  const isPortraitView = orientation === "portrait";
+  const isLandscape = orientation === "landscape";
+
+  // Layout containers
+  const shellClass = isLandscape ? "flex flex-row-reverse" : "flex flex-col";
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-black text-white" dir="rtl">
-      <TopBar
-        flash={flash} onToggleFlash={() => setFlash((f) => !f)}
-        grid={settings.grid} onToggleGrid={() => update("grid", !settings.grid)}
-        timerSec={settings.timerSec} onCycleTimer={cycleTimer}
-        hdr={settings.hdr} onToggleHdr={() => update("hdr", !settings.hdr)}
-        showHistogram={settings.showHistogram} onToggleHistogram={() => update("showHistogram", !settings.showHistogram)}
-        showLevel={settings.showLevel} onToggleLevel={() => update("showLevel", !settings.showLevel)}
-        showComposition={settings.showComposition} onToggleComposition={() => update("showComposition", !settings.showComposition)}
-        showReadiness={settings.showReadiness} onToggleReadiness={() => update("showReadiness", !settings.showReadiness)}
-        showExposurePanel={settings.showExposurePanel} onToggleExposurePanel={() => update("showExposurePanel", !settings.showExposurePanel)}
-        autoMode={settings.autoMode} onToggleAuto={() => update("autoMode", !settings.autoMode)}
-        resolution={settings.resolution} fps={settings.fps}
-        onOpenSettings={() => setShowSettings(true)}
-        onOpenPresets={() => setShowPresets(true)}
-      />
-
-      {/* Recording indicator */}
-      {recording && (
-        <div className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+3.25rem)] z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-destructive/90 px-4 py-1.5 backdrop-blur">
-          <span className={`h-2.5 w-2.5 rounded-full bg-white ${paused ? "" : "animate-pulse"}`} />
-          <span className="text-sm font-bold tabular-nums" dir="ltr">{formatTime(elapsed)}</span>
-          {paused && <span className="text-xs">إيقاف مؤقت</span>}
+    <div
+      className={`fixed inset-0 bg-black text-white ${shellClass}`}
+      dir="rtl"
+      onPointerDown={autoHide.ping}
+      onTouchStart={autoHide.ping}
+    >
+      {/* TOP / RIGHT bar */}
+      <div className={`pointer-events-none transition-opacity duration-300 ${showChrome ? "opacity-100" : "opacity-0"}`}>
+        <div className="pointer-events-auto">
+          <ProTopBar
+            orientation={orientation}
+            autoMode={settings.autoMode} onToggleAuto={() => update("autoMode", !settings.autoMode)}
+            flash={flash} onToggleFlash={() => setFlash((f) => !f)}
+            grid={settings.grid} onToggleGrid={() => update("grid", !settings.grid)}
+            level={settings.showLevel} onToggleLevel={() => update("showLevel", !settings.showLevel)}
+            timerSec={settings.timerSec} onCycleTimer={cycleTimer}
+            recording={recording} paused={paused} elapsed={elapsed}
+            resolution={settings.resolution} fps={settings.fps}
+            onOpenSettings={() => setShowSettings(true)}
+            onOpenPresets={() => setShowPresets(true)}
+          />
         </div>
-      )}
+      </div>
 
-      {/* Mode hint */}
-      <div className="z-20 px-4 pt-1 text-center text-[11px] text-white/60">{modeDef.hint}</div>
-
-      {/* Viewfinder */}
+      {/* VIEWFINDER */}
       <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black">
         <div
-          className={`relative overflow-hidden bg-black ${isPortraitView ? "w-full" : "h-full"}`}
+          className={`relative overflow-hidden bg-black ${isLandscape ? "h-full" : "w-full"}`}
           style={aspect ? { aspectRatio: aspect, maxHeight: "100%", maxWidth: "100%" } : { width: "100%", height: "100%" }}
         >
           <video
@@ -263,25 +248,17 @@ export function CameraScreen() {
           {settings.focusPeaking && <FocusPeakingOverlay />}
           <ZebraClipOverlay
             videoRef={videoRef}
-            zebraEnabled={settings.zebra}
-            zebraThreshold={settings.zebraThreshold}
-            clipEnabled={settings.showClipping}
-            clipThreshold={settings.clipThreshold}
-            shadowsEnabled={settings.shadowsClip}
-            shadowThreshold={settings.shadowThreshold}
+            zebraEnabled={settings.zebra} zebraThreshold={settings.zebraThreshold}
+            clipEnabled={settings.showClipping} clipThreshold={settings.clipThreshold}
+            shadowsEnabled={settings.shadowsClip} shadowThreshold={settings.shadowThreshold}
             mirrored={mirroredPreview}
           />
-          {wantFaces && faces.supported && (
-            <FaceOverlay faces={faces.faces} mirrored={mirroredPreview} />
-          )}
+          {wantFaces && faces.supported && <FaceOverlay faces={faces.faces} mirrored={mirroredPreview} />}
           {wantDocEdges && (
-            <DocumentEdgesOverlay
-              auto={docEdges.auto}
-              confidence={docEdges.confidence}
-              defaultQuad={docEdges.defaultQuad}
-            />
+            <DocumentEdgesOverlay auto={docEdges.auto} confidence={docEdges.confidence} defaultQuad={docEdges.defaultQuad} />
           )}
           <ModeGuide mode={settings.mode} recording={recording} />
+
           {countdown > 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <span className="text-9xl font-black text-white drop-shadow-2xl tabular-nums">{countdown}</span>
@@ -318,33 +295,6 @@ export function CameraScreen() {
           )}
         </div>
 
-        {caps.zoom && (
-          <VerticalSlider
-            side="right" label="تكبير" icon={<ZoomIn className="h-4 w-4" />}
-            min={caps.zoom.min} max={caps.zoom.max} step={caps.zoom.step}
-            value={zoom} onChange={setZoom} format={(v) => `${v.toFixed(1)}x`}
-          />
-        )}
-        {caps.exposure && (
-          <VerticalSlider
-            side="left" label="تعريض" icon={<Sun className="h-4 w-4" />}
-            min={caps.exposure.min} max={caps.exposure.max} step={caps.exposure.step}
-            value={exposure} onChange={setExposure}
-            format={(v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1))}
-          />
-        )}
-
-        {/* Manual control trigger */}
-        {(settings.mode === "pro" || settings.mode === "photo" || settings.mode === "video") && (
-          <button
-            onClick={() => setShowManual(true)}
-            className="absolute bottom-3 right-3 z-10 grid h-10 w-10 place-items-center rounded-full bg-black/60 backdrop-blur"
-            aria-label="تحكم يدوي"
-          >
-            <Sliders className="h-4 w-4" />
-          </button>
-        )}
-
         {error && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/85 p-6 text-center">
             <div className="max-w-sm space-y-3">
@@ -363,34 +313,78 @@ export function CameraScreen() {
         )}
       </div>
 
-      <FilterStrip
-        filterId={settings.filterId}
-        intensity={settings.filterIntensity}
-        category={settings.filterCategory as FilterCategory | "all"}
-        onSelect={(id) => update("filterId", id)}
-        onCategory={(c) => update("filterCategory", c)}
-        onIntensity={(v) => update("filterIntensity", v)}
-      />
+      {/* BOTTOM / LEFT controls cluster */}
+      <div className={`transition-opacity duration-300 ${showChrome ? "opacity-100" : "opacity-0 pointer-events-none"} ${isLandscape ? "flex flex-col" : ""}`}>
+        <ToolDock orientation={orientation} active={activeTool} onOpen={(k) => setActiveTool((cur) => (cur === k ? null : k))} />
+        <ModeSegmented
+          mode={settings.mode} orientation={orientation} disabled={recording}
+          onChange={(m: Mode) => update("mode", m)}
+          onOpenAll={() => setShowAllModes(true)}
+        />
+        <CaptureRow
+          mode={settings.mode} orientation={orientation}
+          recording={recording} paused={paused} busy={busy}
+          latest={captures[0]}
+          onShutter={triggerShutter}
+          onFlip={flipCamera}
+          onOpenGallery={() => captures[0] && setPreview(captures[0])}
+          onPauseToggle={() => (paused ? resumeRec() : pauseRec())}
+        />
+      </div>
 
-      <ModeSelector mode={settings.mode} onChange={(m: Mode) => update("mode", m)} disabled={recording} />
-
-      <BottomBar
-        mode={settings.mode}
-        recording={recording}
-        paused={paused}
-        busy={busy}
-        latest={captures[0]}
-        onShutter={triggerShutter}
-        onFlip={flipCamera}
-        onOpenGallery={() => captures[0] && setPreview(captures[0])}
-        onPauseToggle={() => (paused ? resumeRec() : pauseRec())}
-      />
-
+      {/* PANELS */}
+      {activeTool === "filters" && (
+        <FiltersPanel
+          orientation={orientation}
+          filterId={settings.filterId} intensity={settings.filterIntensity}
+          category={settings.filterCategory as FilterCategory | "all"}
+          onSelect={(id) => update("filterId", id)}
+          onCategory={(c) => update("filterCategory", c)}
+          onIntensity={(v) => update("filterIntensity", v)}
+          onClose={() => setActiveTool(null)}
+        />
+      )}
+      {activeTool === "light" && (
+        <LightPanel
+          orientation={orientation}
+          settings={settings} update={update}
+          exposure={exposure} onExposure={setExposure}
+          flash={flash} onFlash={setFlash}
+          caps={{ exposure: caps.exposure }}
+          onClose={() => setActiveTool(null)}
+        />
+      )}
+      {activeTool === "focus" && (
+        <FocusPanel
+          orientation={orientation}
+          settings={settings} update={update}
+          caps={{ focus: caps.focus, zoom: caps.zoom }}
+          zoom={zoom} onZoom={setZoom}
+          onClose={() => setActiveTool(null)}
+        />
+      )}
+      {activeTool === "video" && (
+        <VideoPanel orientation={orientation} settings={settings} update={update} onClose={() => setActiveTool(null)} />
+      )}
+      {activeTool === "ai" && (
+        <AIPanel
+          orientation={orientation} settings={settings} update={update}
+          onApplyFilter={(id) => update("filterId", id)}
+          onClose={() => setActiveTool(null)}
+        />
+      )}
+      {activeTool === "pro" && (
+        <ProPanel orientation={orientation} settings={settings} update={update} caps={caps} onClose={() => setActiveTool(null)} />
+      )}
+      {showAllModes && (
+        <ModePickerPanel
+          orientation={orientation} mode={settings.mode}
+          onPick={(m) => update("mode", m)}
+          onClose={() => setShowAllModes(false)}
+        />
+      )}
       {showSettings && (
         <SettingsSheet onClose={() => setShowSettings(false)} settings={settings} update={update} reset={reset} />
-      )}
-      {showManual && (
-        <ManualSheet onClose={() => setShowManual(false)} settings={settings} update={update} caps={caps} />
       )}
       {showPresets && (
         <PresetsSheet
@@ -403,12 +397,9 @@ export function CameraScreen() {
       )}
       {preview && (
         <GalleryViewer
-          captures={captures}
-          current={preview}
-          onClose={() => setPreview(null)}
-          onSelect={setPreview}
-          onDelete={removeCapture}
-          onDownload={downloadCapture}
+          captures={captures} current={preview}
+          onClose={() => setPreview(null)} onSelect={setPreview}
+          onDelete={removeCapture} onDownload={downloadCapture}
         />
       )}
 
