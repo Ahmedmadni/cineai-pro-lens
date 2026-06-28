@@ -37,7 +37,7 @@ export function FiltersPanel(p: Props) {
             return (
               <button
                 key={f.id}
-                onClick={() => p.onSelect(f.id)}
+                onClick={() => { p.onSelect(f.id); p.onClose(); }}
                 className={`group flex flex-col items-stretch overflow-hidden rounded-2xl border text-right transition active:scale-95 ${
                   on ? "border-primary shadow-[0_0_18px_rgba(212,166,74,0.35)]" : "border-white/10 hover:border-white/25"
                 }`}
