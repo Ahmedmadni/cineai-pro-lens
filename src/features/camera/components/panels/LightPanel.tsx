@@ -45,7 +45,7 @@ export function LightPanel(p: Props) {
       <PanelSection title="توازن الأبيض (WB)">
         <div className="flex flex-wrap gap-1.5">
           {WB_PRESETS.map((w) => (
-            <PanelChip key={w.id} active={p.settings.wb === w.value} onClick={() => p.update("wb", w.value)}>
+            <PanelChip key={w.id} active={p.settings.wb === w.value} onClick={() => { p.update("wb", w.value); p.onClose(); }}>
               <span className="flex items-center gap-1"><Thermometer className="h-3 w-3" />{w.label}{w.value ? ` ${w.value}K` : ""}</span>
             </PanelChip>
           ))}
