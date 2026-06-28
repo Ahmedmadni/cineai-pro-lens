@@ -17,18 +17,18 @@ export function ProPanel(p: Props) {
     <FloatingPanel title="التحكم الاحترافي" icon={<Sparkles className="h-4 w-4" />} orientation={p.orientation} onClose={p.onClose}>
       <PanelSection title={`ISO ${p.caps.iso ? "" : "(محاكاة)"}`}>
         <div className="flex flex-wrap gap-1.5">
-          <PanelChip active={p.settings.iso === null} onClick={() => p.update("iso", null)}><Gauge className="h-3 w-3" />AUTO</PanelChip>
+          <PanelChip active={p.settings.iso === null} onClick={() => { p.update("iso", null); p.onClose(); }}><Gauge className="h-3 w-3" />AUTO</PanelChip>
           {ISO_VALUES.map((v) => (
-            <PanelChip key={v} active={p.settings.iso === v} onClick={() => p.update("iso", v)}>{v}</PanelChip>
+            <PanelChip key={v} active={p.settings.iso === v} onClick={() => { p.update("iso", v); p.onClose(); }}>{v}</PanelChip>
           ))}
         </div>
       </PanelSection>
 
       <PanelSection title={`سرعة الشاتر ${p.caps.shutter ? "" : "(محاكاة)"}`}>
         <div className="flex flex-wrap gap-1.5">
-          <PanelChip active={p.settings.shutter === null} onClick={() => p.update("shutter", null)}><TimerIcon className="h-3 w-3" />AUTO</PanelChip>
+          <PanelChip active={p.settings.shutter === null} onClick={() => { p.update("shutter", null); p.onClose(); }}><TimerIcon className="h-3 w-3" />AUTO</PanelChip>
           {SHUTTER_VALUES.map((v) => (
-            <PanelChip key={v} active={p.settings.shutter === v} onClick={() => p.update("shutter", v)}>{formatShutter(v)}</PanelChip>
+            <PanelChip key={v} active={p.settings.shutter === v} onClick={() => { p.update("shutter", v); p.onClose(); }}>{formatShutter(v)}</PanelChip>
           ))}
         </div>
       </PanelSection>
@@ -36,7 +36,7 @@ export function ProPanel(p: Props) {
       <PanelSection title={`توازن الأبيض ${p.caps.wb ? "" : "(محاكاة)"}`}>
         <div className="flex flex-wrap gap-1.5">
           {WB_PRESETS.map((w) => (
-            <PanelChip key={w.id} active={p.settings.wb === w.value} onClick={() => p.update("wb", w.value)}>
+            <PanelChip key={w.id} active={p.settings.wb === w.value} onClick={() => { p.update("wb", w.value); p.onClose(); }}>
               <Thermometer className="h-3 w-3" />{w.label}{w.value ? ` ${w.value}K` : ""}
             </PanelChip>
           ))}
