@@ -16,7 +16,7 @@ export function VideoPanel(p: Props) {
       <PanelSection title="الدقة">
         <div className="flex flex-wrap gap-1.5">
           {(Object.keys(RESOLUTIONS) as (keyof typeof RESOLUTIONS)[]).map((k) => (
-            <PanelChip key={k} active={p.settings.resolution === k} onClick={() => p.update("resolution", k)}>
+            <PanelChip key={k} active={p.settings.resolution === k} onClick={() => { p.update("resolution", k); p.onClose(); }}>
               {RESOLUTIONS[k].label} · {RESOLUTIONS[k].w}×{RESOLUTIONS[k].h}
             </PanelChip>
           ))}
@@ -26,7 +26,7 @@ export function VideoPanel(p: Props) {
       <PanelSection title="معدل الإطارات (FPS)">
         <div className="flex flex-wrap gap-1.5">
           {FPS_OPTIONS.map((v) => (
-            <PanelChip key={v} active={p.settings.fps === v} onClick={() => p.update("fps", v)}>{v} fps</PanelChip>
+            <PanelChip key={v} active={p.settings.fps === v} onClick={() => { p.update("fps", v); p.onClose(); }}>{v} fps</PanelChip>
           ))}
         </div>
       </PanelSection>
@@ -34,7 +34,7 @@ export function VideoPanel(p: Props) {
       <PanelSection title="نسبة الإطار">
         <div className="flex flex-wrap gap-1.5">
           {RATIOS.map((r) => (
-            <PanelChip key={r.id} active={p.settings.ratio === r.id} onClick={() => p.update("ratio", r.id)}>
+            <PanelChip key={r.id} active={p.settings.ratio === r.id} onClick={() => { p.update("ratio", r.id); p.onClose(); }}>
               <Maximize2 className="h-3 w-3" /> {r.label}
             </PanelChip>
           ))}
@@ -44,7 +44,7 @@ export function VideoPanel(p: Props) {
       <PanelSection title="جودة الفيديو (Bitrate)">
         <div className="flex flex-wrap gap-1.5">
           {BITRATE_OPTIONS.map((b) => (
-            <PanelChip key={b.id} active={p.settings.bitrate === b.value} onClick={() => p.update("bitrate", b.value)}>
+            <PanelChip key={b.id} active={p.settings.bitrate === b.value} onClick={() => { p.update("bitrate", b.value); p.onClose(); }}>
               {b.label} · {(b.value / 1_000_000).toFixed(0)} Mbps
             </PanelChip>
           ))}
