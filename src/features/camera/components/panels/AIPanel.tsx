@@ -23,10 +23,10 @@ export function AIPanel(p: Props) {
 
       <PanelSection title="تأثيرات AI (مباشرة)">
         <div className="grid grid-cols-2 gap-2">
-          <AIBtn icon={<Wand2 className="h-4 w-4" />} label="AI تحسين" onClick={() => p.onApplyFilter("ai-enhance")} />
-          <AIBtn icon={<Sun className="h-4 w-4" />}  label="AI HDR"    onClick={() => p.onApplyFilter("ai-hdr")} />
-          <AIBtn icon={<Moon className="h-4 w-4" />} label="AI ليلي"   onClick={() => p.onApplyFilter("ai-night")} />
-          <AIBtn icon={<Wand2 className="h-4 w-4" />} label="AI حلم"    onClick={() => p.onApplyFilter("ai-dream")} />
+          <AIBtn icon={<Wand2 className="h-4 w-4" />} label="AI تحسين" onClick={() => { p.onApplyFilter("ai-enhance"); p.onClose(); }} />
+          <AIBtn icon={<Sun className="h-4 w-4" />}  label="AI HDR"    onClick={() => { p.onApplyFilter("ai-hdr"); p.onClose(); }} />
+          <AIBtn icon={<Moon className="h-4 w-4" />} label="AI ليلي"   onClick={() => { p.onApplyFilter("ai-night"); p.onClose(); }} />
+          <AIBtn icon={<Wand2 className="h-4 w-4" />} label="AI حلم"    onClick={() => { p.onApplyFilter("ai-dream"); p.onClose(); }} />
         </div>
         <p className="mt-2 text-[11px] text-white/50">
           هذه التأثيرات تُطبَّق فوراً على المعاينة والصور الملتقطة.
