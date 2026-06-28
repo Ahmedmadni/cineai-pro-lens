@@ -31,7 +31,7 @@ export function FocusPanel(p: Props) {
           {ZOOM_PRESETS.map((z) => {
             const clamped = p.caps.zoom ? Math.min(Math.max(z.value, p.caps.zoom.min), p.caps.zoom.max) : z.value;
             return (
-              <PanelChip key={z.id} active={Math.abs(p.zoom - clamped) < 0.05} onClick={() => p.caps.zoom && p.onZoom(clamped)}>
+              <PanelChip key={z.id} active={Math.abs(p.zoom - clamped) < 0.05} onClick={() => { if (p.caps.zoom) { p.onZoom(clamped); p.onClose(); } }}>
                 <ZoomIn className="h-3 w-3" />{z.label}
               </PanelChip>
             );
