@@ -16,7 +16,7 @@ import { useDeviceTilt } from "./hooks/useDeviceTilt";
 import { useAutoMode } from "./hooks/useAutoMode";
 import { FILTERS, withIntensity } from "./constants/filters";
 import { getMode } from "./constants/modes";
-import { ratioAspect, TIMER_OPTIONS } from "./constants/specs";
+import { TIMER_OPTIONS } from "./constants/specs";
 
 import { ProTopBar } from "./components/shell/ProTopBar";
 import { ToolDock, type ToolKey } from "./components/shell/ToolDock";
@@ -31,13 +31,7 @@ import { ZebraClipOverlay } from "./components/overlays/ZebraClipOverlay";
 import { FaceOverlay } from "./components/overlays/FaceOverlay";
 import { DocumentEdgesOverlay } from "./components/overlays/DocumentEdgesOverlay";
 import { ModeGuide } from "./components/overlays/ModeOverlays";
-import { ExposurePanel } from "./components/overlays/ExposurePanel";
-import { ExposureMeter } from "./components/overlays/ExposureMeter";
 import { LevelIndicator } from "./components/overlays/LevelIndicator";
-import { CompositionGuide } from "./components/overlays/CompositionGuide";
-import { CaptureReadiness } from "./components/overlays/CaptureReadiness";
-import { ClippingWarning } from "./components/overlays/ClippingWarning";
-import { AutoBadge } from "./components/overlays/AutoBadge";
 
 import { FiltersPanel } from "./components/panels/FiltersPanel";
 import { LightPanel } from "./components/panels/LightPanel";
@@ -51,9 +45,19 @@ import { SettingsSheet } from "./components/sheets/SettingsSheet";
 import { PresetsSheet } from "./components/sheets/PresetsSheet";
 import { GalleryViewer } from "./components/gallery/GalleryViewer";
 
+/**
+ * CameraScreen — Fullscreen "native camera" shell.
+ * - Video preview is the edge-to-edge background (w-screen × h-screen, object-cover).
+ * - All chrome floats above it via absolute positioning with safe-area insets.
+ * - No permanent HUD chips: every advanced control opens in a glass FloatingPanel.
+ * - Auto-hides chrome after 3.5s of inactivity (disabled while recording or a panel is open).
+ * - Adapts portrait <-> landscape: top bar moves to the right edge, dock + modes + capture
+ *   stack vertically on the left edge.
+ */
 export function CameraScreen() {
   const { settings, update, reset, presets, savePreset, applyPreset, deletePreset } = useSettingsStore();
   const orientation = useOrientation();
+  const isLandscape = orientation === "landscape";
 
   const [facing, setFacing] = useState<Facing>("environment");
   const [captures, setCaptures] = useState<Capture[]>([]);
@@ -103,17 +107,15 @@ export function CameraScreen() {
   });
 
   const audioLevel = useAudioMeter(streamRef.current, settings.audioMonitor && isVideo);
-  const histogramAnalysisActive =
-    ready && (settings.showHistogram || settings.showExposureMeter ||
-      settings.showReadiness || settings.showClipping || settings.autoMode);
+  // Histogram analysis only runs when user actually requested a visible aid that needs it.
+  const histogramAnalysisActive = ready && (settings.showHistogram || settings.autoMode);
   const histogram = useHistogram(videoRef, histogramAnalysisActive);
   const analysis = useSceneAnalysis(histogram);
-  const tilt = useDeviceTilt(settings.showLevel || settings.showReadiness);
-  const auto = useAutoMode(settings, analysis, update);
+  const tilt = useDeviceTilt(settings.showLevel);
+  useAutoMode(settings, analysis, update);
   const qr = useQrScanner(videoRef, settings.mode === "qr" && ready);
 
-  const wantFaces = settings.faceDetection &&
-    ["portrait", "beauty", "photo", "video", "pro"].includes(settings.mode);
+  const wantFaces = settings.faceDetection && ["portrait", "beauty"].includes(settings.mode);
   const faces = useFaceDetection(videoRef, wantFaces && ready, 4);
   const wantDocEdges = settings.docEdges && settings.mode === "doc";
   const docEdges = useDocumentEdges(videoRef, wantDocEdges && ready, 3);
@@ -189,27 +191,132 @@ export function CameraScreen() {
     a.click();
   };
 
-  // Auto-hide UI chrome
+  // Auto-hide chrome after 3.5s inactivity. Always visible while a panel is open or recording.
   const anyPanelOpen = !!activeTool || showSettings || showPresets || showAllModes || !!preview;
   const autoHide = useAutoHide(3500, !anyPanelOpen && !recording);
   const showChrome = autoHide.visible;
+  const chromeCls = `transition-opacity duration-300 ${showChrome ? "opacity-100" : "opacity-0 pointer-events-none"}`;
 
-  const aspect = ratioAspect(settings.ratio);
-  const isLandscape = orientation === "landscape";
-
-  // Layout containers
-  const shellClass = isLandscape ? "flex flex-row-reverse" : "flex flex-col";
+  // Tap-to-focus pulse animation marker (purely cosmetic feedback).
+  const [tapPulse, setTapPulse] = useState<{ x: number; y: number; t: number } | null>(null);
+  const onPreviewTap = (e: React.PointerEvent<HTMLDivElement>) => {
+    autoHide.ping();
+    const rect = e.currentTarget.getBoundingClientRect();
+    setTapPulse({ x: e.clientX - rect.left, y: e.clientY - rect.top, t: Date.now() });
+  };
+  useEffect(() => {
+    if (!tapPulse) return;
+    const id = setTimeout(() => setTapPulse(null), 700);
+    return () => clearTimeout(id);
+  }, [tapPulse]);
 
   return (
     <div
-      className={`fixed inset-0 bg-black text-white ${shellClass}`}
+      className="fixed inset-0 overflow-hidden bg-black text-white"
       dir="rtl"
       onPointerDown={autoHide.ping}
       onTouchStart={autoHide.ping}
+      style={{ touchAction: "none" }}
     >
-      {/* TOP / RIGHT bar */}
-      <div className={`pointer-events-none transition-opacity duration-300 ${showChrome ? "opacity-100" : "opacity-0"}`}>
-        <div className="pointer-events-auto">
+      {/* ============ FULLSCREEN PREVIEW (background) ============ */}
+      <div
+        className="absolute inset-0 z-0 bg-black"
+        onPointerDown={onPreviewTap}
+      >
+        <video
+          ref={videoRef}
+          playsInline muted autoPlay
+          className="absolute inset-0 h-full w-full object-cover"
+          style={{
+            filter: filterCss === "none" ? undefined : filterCss,
+            transform: mirroredPreview ? "scaleX(-1)" : undefined,
+          }}
+        />
+
+        {/* Overlays bound to the live preview */}
+        {settings.grid && <GridOverlay />}
+        {settings.showLevel && <LevelIndicator tilt={tilt} />}
+        {settings.focusPeaking && <FocusPeakingOverlay />}
+        {(settings.zebra || settings.showClipping || settings.shadowsClip) && (
+          <ZebraClipOverlay
+            videoRef={videoRef}
+            zebraEnabled={settings.zebra} zebraThreshold={settings.zebraThreshold}
+            clipEnabled={settings.showClipping} clipThreshold={settings.clipThreshold}
+            shadowsEnabled={settings.shadowsClip} shadowThreshold={settings.shadowThreshold}
+            mirrored={mirroredPreview}
+          />
+        )}
+        {wantFaces && faces.supported && <FaceOverlay faces={faces.faces} mirrored={mirroredPreview} />}
+        {wantDocEdges && (
+          <DocumentEdgesOverlay auto={docEdges.auto} confidence={docEdges.confidence} defaultQuad={docEdges.defaultQuad} />
+        )}
+        <ModeGuide mode={settings.mode} recording={recording} />
+        {settings.showHistogram && (
+          <div className="absolute right-3 top-20 z-10"><Histogram data={histogram} /></div>
+        )}
+        {settings.audioMonitor && isVideo && (
+          <div className="absolute right-3 top-32 z-10"><AudioMeter level={audioLevel} /></div>
+        )}
+
+        {/* Tap-to-focus indicator */}
+        {tapPulse && (
+          <div
+            className="pointer-events-none absolute z-10 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary"
+            style={{ left: tapPulse.x, top: tapPulse.y, animation: "tapPulse 0.7s ease-out forwards" }}
+          />
+        )}
+
+        {/* Countdown */}
+        {countdown > 0 && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/30">
+            <span className="text-[9rem] font-black text-white drop-shadow-2xl tabular-nums">{countdown}</span>
+          </div>
+        )}
+        {flashOverlay && <div className="pointer-events-none absolute inset-0 z-30 animate-[fadeOut_0.15s_ease-out_forwards] bg-white" />}
+
+        {settings.mode === "timelapse" && timelapseStopRef.current && (
+          <div className="absolute right-3 top-3 z-10 rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">
+            تايم لابس نشط
+          </div>
+        )}
+
+        {/* QR result */}
+        {qrResult && settings.mode === "qr" && (
+          <div className="absolute inset-x-4 bottom-40 z-20 rounded-2xl bg-black/85 p-4 backdrop-blur">
+            <p className="mb-2 text-[10px] font-bold text-primary">تم اكتشاف رمز:</p>
+            <p className="break-all text-sm font-bold text-white">{qrResult}</p>
+            <div className="mt-2 flex gap-2">
+              {qrResult.startsWith("http") && (
+                <a href={qrResult} target="_blank" rel="noreferrer" className="rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">فتح</a>
+              )}
+              <button onClick={() => navigator.clipboard?.writeText(qrResult)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">نسخ</button>
+              <button onClick={() => setQrResult(null)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">إغلاق</button>
+            </div>
+          </div>
+        )}
+
+        {/* Stream error */}
+        {error && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/90 p-6 text-center">
+            <div className="max-w-sm space-y-3">
+              <p className="text-lg font-bold text-destructive">تعذر الوصول إلى الكاميرا</p>
+              <p className="text-sm text-white/70">{error}</p>
+              <p className="text-xs text-white/50">يجب السماح بالوصول للكاميرا والميكروفون من إعدادات المتصفح.</p>
+              <button onClick={start} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">إعادة المحاولة</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ============ TOP BAR (floats over preview) ============ */}
+      <div
+        className={`pointer-events-none absolute z-30 ${chromeCls} ${
+          isLandscape
+            ? "inset-y-0 right-0 flex items-center"
+            : "inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent"
+        }`}
+      >
+        <div className="pointer-events-auto w-full">
           <ProTopBar
             orientation={orientation}
             autoMode={settings.autoMode} onToggleAuto={() => update("autoMode", !settings.autoMode)}
@@ -225,114 +332,44 @@ export function CameraScreen() {
         </div>
       </div>
 
-      {/* VIEWFINDER */}
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black">
-        <div
-          className={`relative overflow-hidden bg-black ${isLandscape ? "h-full" : "w-full"}`}
-          style={aspect ? { aspectRatio: aspect, maxHeight: "100%", maxWidth: "100%" } : { width: "100%", height: "100%" }}
-        >
-          <video
-            ref={videoRef}
-            playsInline muted autoPlay
-            className="absolute inset-0 h-full w-full object-cover"
-            style={{
-              filter: filterCss,
-              transform: facing === "user" && settings.mirror ? "scaleX(-1)" : undefined,
-            }}
+      {/* ============ BOTTOM CLUSTER: dock + modes + capture ============ */}
+      <div
+        className={`pointer-events-none absolute z-30 ${chromeCls} ${
+          isLandscape
+            ? "inset-y-0 left-0 flex flex-col justify-center"
+            : "inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/55 to-transparent pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        }`}
+      >
+        <div className="pointer-events-auto">
+          <ToolDock
+            orientation={orientation}
+            active={activeTool}
+            onOpen={(k) => setActiveTool((cur) => (cur === k ? null : k))}
           />
-          {settings.grid && <GridOverlay />}
-          {settings.showComposition && (
-            <CompositionGuide mode={settings.mode} goldenRatio={settings.showGoldenRatio || settings.showComposition} />
-          )}
-          {settings.showLevel && <LevelIndicator tilt={tilt} />}
-          {settings.focusPeaking && <FocusPeakingOverlay />}
-          <ZebraClipOverlay
-            videoRef={videoRef}
-            zebraEnabled={settings.zebra} zebraThreshold={settings.zebraThreshold}
-            clipEnabled={settings.showClipping} clipThreshold={settings.clipThreshold}
-            shadowsEnabled={settings.shadowsClip} shadowThreshold={settings.shadowThreshold}
-            mirrored={mirroredPreview}
+          <ModeSegmented
+            mode={settings.mode} orientation={orientation} disabled={recording}
+            onChange={(m: Mode) => update("mode", m)}
+            onOpenAll={() => setShowAllModes(true)}
           />
-          {wantFaces && faces.supported && <FaceOverlay faces={faces.faces} mirrored={mirroredPreview} />}
-          {wantDocEdges && (
-            <DocumentEdgesOverlay auto={docEdges.auto} confidence={docEdges.confidence} defaultQuad={docEdges.defaultQuad} />
-          )}
-          <ModeGuide mode={settings.mode} recording={recording} />
-
-          {countdown > 0 && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <span className="text-9xl font-black text-white drop-shadow-2xl tabular-nums">{countdown}</span>
-            </div>
-          )}
-          {flashOverlay && <div className="pointer-events-none absolute inset-0 animate-[fadeOut_0.15s_ease-out_forwards] bg-white" />}
-          {settings.mode === "timelapse" && timelapseStopRef.current && (
-            <div className="absolute right-3 top-3 z-10 rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">
-              تايم لابس نشط
-            </div>
-          )}
-          {settings.showHistogram && <Histogram data={histogram} />}
-          {settings.showReadiness && <CaptureReadiness analysis={analysis} tilt={tilt} settings={settings} />}
-          {settings.showClipping && <ClippingWarning analysis={analysis} />}
-          {settings.showExposureMeter && <ExposureMeter analysis={analysis} />}
-          {settings.showExposurePanel && (
-            <ExposurePanel settings={settings} zoom={zoom} exposure={exposure} recording={recording} />
-          )}
-          <AutoBadge active={settings.autoMode} status={auto.status} adjustments={auto.adjustments} />
-          {settings.audioMonitor && isVideo && <AudioMeter level={audioLevel} />}
-
-          {qrResult && settings.mode === "qr" && (
-            <div className="absolute inset-x-4 bottom-4 z-20 rounded-2xl bg-black/80 p-4 backdrop-blur">
-              <p className="mb-2 text-[10px] font-bold text-primary">تم اكتشاف رمز:</p>
-              <p className="break-all text-sm font-bold text-white">{qrResult}</p>
-              <div className="mt-2 flex gap-2">
-                {qrResult.startsWith("http") && (
-                  <a href={qrResult} target="_blank" rel="noreferrer" className="rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">فتح</a>
-                )}
-                <button onClick={() => navigator.clipboard?.writeText(qrResult)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">نسخ</button>
-                <button onClick={() => setQrResult(null)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">إغلاق</button>
-              </div>
-            </div>
-          )}
+          <CaptureRow
+            mode={settings.mode} orientation={orientation}
+            recording={recording} paused={paused} busy={busy}
+            latest={captures[0]}
+            onShutter={triggerShutter}
+            onFlip={flipCamera}
+            onOpenGallery={() => captures[0] && setPreview(captures[0])}
+            onPauseToggle={() => (paused ? resumeRec() : pauseRec())}
+          />
         </div>
-
-        {error && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/85 p-6 text-center">
-            <div className="max-w-sm space-y-3">
-              <p className="text-lg font-bold text-destructive">تعذر الوصول إلى الكاميرا</p>
-              <p className="text-sm text-white/70">{error}</p>
-              <p className="text-xs text-white/50">يجب السماح بالوصول للكاميرا والميكروفون من إعدادات المتصفح.</p>
-              <button onClick={start} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">إعادة المحاولة</button>
-            </div>
-          </div>
-        )}
-
-        {settings.mode === "qr" && !qr.supported && (
-          <div className="absolute inset-x-4 bottom-4 rounded-xl bg-black/80 p-3 text-center text-xs text-white/70">
-            متصفحك لا يدعم BarcodeDetector — جرّب Chrome/Edge على Android.
-          </div>
-        )}
       </div>
 
-      {/* BOTTOM / LEFT controls cluster */}
-      <div className={`transition-opacity duration-300 ${showChrome ? "opacity-100" : "opacity-0 pointer-events-none"} ${isLandscape ? "flex flex-col" : ""}`}>
-        <ToolDock orientation={orientation} active={activeTool} onOpen={(k) => setActiveTool((cur) => (cur === k ? null : k))} />
-        <ModeSegmented
-          mode={settings.mode} orientation={orientation} disabled={recording}
-          onChange={(m: Mode) => update("mode", m)}
-          onOpenAll={() => setShowAllModes(true)}
-        />
-        <CaptureRow
-          mode={settings.mode} orientation={orientation}
-          recording={recording} paused={paused} busy={busy}
-          latest={captures[0]}
-          onShutter={triggerShutter}
-          onFlip={flipCamera}
-          onOpenGallery={() => captures[0] && setPreview(captures[0])}
-          onPauseToggle={() => (paused ? resumeRec() : pauseRec())}
-        />
-      </div>
+      {settings.mode === "qr" && !qr.supported && (
+        <div className="absolute inset-x-4 bottom-44 z-20 rounded-xl bg-black/80 p-3 text-center text-xs text-white/70">
+          متصفحك لا يدعم BarcodeDetector — جرّب Chrome/Edge على Android.
+        </div>
+      )}
 
-      {/* PANELS */}
+      {/* ============ PANELS (lazy-mounted on demand) ============ */}
       {activeTool === "filters" && (
         <FiltersPanel
           orientation={orientation}
@@ -403,7 +440,14 @@ export function CameraScreen() {
         />
       )}
 
-      <style>{`@keyframes fadeOut { from { opacity: 1 } to { opacity: 0 } }`}</style>
+      <style>{`
+        @keyframes fadeOut { from { opacity: 1 } to { opacity: 0 } }
+        @keyframes tapPulse {
+          0%   { transform: translate(-50%, -50%) scale(1.4); opacity: 0; }
+          30%  { transform: translate(-50%, -50%) scale(1);   opacity: 1; }
+          100% { transform: translate(-50%, -50%) scale(0.85); opacity: 0; }
+        }
+      `}</style>
     </div>
   );
 }
