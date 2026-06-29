@@ -32,6 +32,7 @@ import { FaceOverlay } from "./components/overlays/FaceOverlay";
 import { DocumentEdgesOverlay } from "./components/overlays/DocumentEdgesOverlay";
 import { ModeGuide } from "./components/overlays/ModeOverlays";
 import { LevelIndicator } from "./components/overlays/LevelIndicator";
+import { FocusRing } from "./components/overlays/FocusRing";
 
 import { FiltersPanel } from "./components/panels/FiltersPanel";
 import { LightPanel } from "./components/panels/LightPanel";
@@ -259,11 +260,11 @@ export function CameraScreen() {
         )}
 
         {/* Tap-to-focus indicator */}
-        {tapPulse && (
-          <div
-            className="pointer-events-none absolute z-10 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary"
-            style={{ left: tapPulse.x, top: tapPulse.y, animation: "tapPulse 0.7s ease-out forwards" }}
-          />
+        <FocusRing pulse={tapPulse} />
+
+        {/* Recording border ring */}
+        {recording && !paused && (
+          <div className="pointer-events-none absolute inset-0 z-10 ring-recording-pulse" />
         )}
 
         {/* Countdown */}
@@ -337,7 +338,7 @@ export function CameraScreen() {
         className={`pointer-events-none absolute z-30 ${chromeCls} ${
           isLandscape
             ? "inset-y-0 left-0 flex flex-col justify-center"
-            : "inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/55 to-transparent pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+            : "inset-x-0 bottom-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         }`}
       >
         <div className="pointer-events-auto">
@@ -442,11 +443,6 @@ export function CameraScreen() {
 
       <style>{`
         @keyframes fadeOut { from { opacity: 1 } to { opacity: 0 } }
-        @keyframes tapPulse {
-          0%   { transform: translate(-50%, -50%) scale(1.4); opacity: 0; }
-          30%  { transform: translate(-50%, -50%) scale(1);   opacity: 1; }
-          100% { transform: translate(-50%, -50%) scale(0.85); opacity: 0; }
-        }
       `}</style>
     </div>
   );
