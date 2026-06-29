@@ -22,8 +22,8 @@ function Btn({ active, onClick, label, children }: { active?: boolean; onClick: 
   return (
     <button
       onClick={onClick} aria-label={label} aria-pressed={!!active}
-      className={`grid h-9 min-w-9 place-items-center rounded-full px-2 text-[11px] font-bold backdrop-blur-xl transition active:scale-95 ${
-        active ? "bg-primary text-primary-foreground" : "bg-white/10 text-white hover:bg-white/15"
+      className={`grid h-9 min-w-9 place-items-center rounded-full px-2 text-[11px] font-bold transition active:scale-90 ${
+        active ? "bg-primary text-primary-foreground shadow-[0_0_14px_rgba(212,166,74,0.4)]" : "glass-chip text-white"
       }`}
     >{children}</button>
   );
@@ -39,14 +39,14 @@ export function ProTopBar(p: Props) {
       }`}
     >
       <div className={`flex items-center gap-2 ${isLandscape ? "flex-col" : ""}`}>
-        <Link to="/" aria-label="إغلاق" className="grid h-9 w-9 place-items-center rounded-full bg-black/60 backdrop-blur-xl">
+        <Link to="/" aria-label="إغلاق" className="glass-chip grid h-9 w-9 place-items-center rounded-full">
           <X className="h-5 w-5 text-white" />
         </Link>
         <button
           onClick={p.onToggleAuto}
           aria-pressed={p.autoMode}
-          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-black backdrop-blur-xl transition active:scale-95 ${
-            p.autoMode ? "bg-primary text-primary-foreground shadow-[0_0_20px_rgba(212,166,74,0.5)]" : "bg-white/10 text-white"
+          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-black transition active:scale-95 ${
+            p.autoMode ? "bg-primary text-primary-foreground shadow-[0_0_20px_rgba(212,166,74,0.5)]" : "glass-chip text-white"
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />AUTO
@@ -56,12 +56,12 @@ export function ProTopBar(p: Props) {
       {/* Center status */}
       <div className={`flex items-center gap-2 ${isLandscape ? "flex-col py-2" : "mx-auto"}`}>
         {p.recording ? (
-          <div className="flex items-center gap-2 rounded-full bg-destructive/90 px-3 py-1.5 backdrop-blur">
+          <div className="flex items-center gap-2 rounded-full bg-destructive/90 px-3 py-1.5 shadow-[0_0_24px_rgba(220,38,38,0.5)] backdrop-blur">
             <span className={`h-2 w-2 rounded-full bg-white ${p.paused ? "" : "animate-pulse"}`} />
             <span dir="ltr" className="text-xs font-bold tabular-nums text-white">{fmt(p.elapsed)}</span>
           </div>
         ) : (
-          <span className="rounded-full bg-black/55 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-xl">
+          <span className="glass-chip rounded-full px-3 py-1.5 text-[11px] font-bold text-white">
             {RESOLUTIONS[p.resolution].label}·{p.fps}
           </span>
         )}
