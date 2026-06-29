@@ -1,4 +1,7 @@
 import { Film, Sun, Focus, Video, Sparkles, SlidersHorizontal } from "lucide-react";
+import { motion } from "framer-motion";
+import { useHaptics } from "../../hooks/useHaptics";
+import { springSnap } from "../../motion/presets";
 
 export type ToolKey = "filters" | "light" | "focus" | "video" | "ai" | "pro";
 
@@ -19,34 +22,37 @@ type Props = {
 
 export function ToolDock({ orientation, active, onOpen }: Props) {
   const isLandscape = orientation === "landscape";
+  const haptic = useHaptics();
   return (
     <div
       className={
         isLandscape
           ? "z-20 flex flex-col items-center gap-2 px-2 py-3"
-          : "z-20 flex items-center justify-around gap-1 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pt-3 pb-1.5"
+          : "z-20 flex items-center justify-around gap-1 px-3 pt-3 pb-1.5"
       }
     >
       {TOOLS.map(({ id, label, Icon }) => {
         const on = active === id;
         return (
-          <button
+          <motion.button
             key={id}
-            onClick={() => onOpen(id)}
+            whileTap={{ scale: 0.9 }} transition={springSnap}
+            onClick={() => { haptic("select"); onOpen(id); }}
             aria-pressed={on}
-            className={`group flex min-w-[56px] flex-col items-center gap-1 rounded-2xl px-3 py-2 transition active:scale-90 ${
-              on ? "bg-primary/20 ring-1 ring-primary" : "hover:bg-white/10"
-            }`}
+            className="group flex min-w-[56px] flex-col items-center gap-1 rounded-2xl px-3 py-2"
           >
-            <span className={`grid h-10 w-10 place-items-center rounded-2xl backdrop-blur ${
-              on ? "bg-primary text-primary-foreground" : "bg-white/10 text-white"
+            <span className={`grid h-10 w-10 place-items-center rounded-2xl transition-colors ${
+              on
+                ? "bg-primary text-primary-foreground shadow-[0_0_22px_rgba(212,166,74,0.45)]"
+                : "glass-chip text-white"
             }`}>
               <Icon className="h-5 w-5" />
             </span>
-            <span className={`text-[10px] font-bold ${on ? "text-primary" : "text-white/70"}`}>{label}</span>
-          </button>
+            <span className={`text-[10px] font-bold transition-colors ${on ? "text-primary" : "text-white/70"}`}>{label}</span>
+          </motion.button>
         );
       })}
     </div>
   );
 }
+
