@@ -382,6 +382,29 @@ export function CameraScreen() {
         }`}
       >
         <div className="pointer-events-auto">
+          {/* Recording HUD replaces the contextual HUD while capturing video */}
+          {recording ? (
+            <div className={`mb-2 flex ${isLandscape ? "justify-start pl-2" : "justify-center"}`}>
+              <RecordingHUD
+                elapsed={elapsed} paused={paused}
+                fps={effectiveFps} bitrate={settings.bitrate} resolution={settings.resolution}
+                audioLevel={audioLevel}
+                storageGB={storage.storageGB} batteryPct={storage.batteryPct}
+                charging={storage.charging} thermal={storage.thermal}
+              />
+            </div>
+          ) : settings.contextualHud ? (
+            <div className="mb-2">
+              <ContextualHUD
+                mode={settings.mode}
+                iso={settings.iso} shutter={settings.shutter} exposure={exposure}
+                resolution={settings.resolution} fps={effectiveFps} bitrate={settings.bitrate}
+                faces={faces.faces} meanLuma={analysis.meanLuma}
+                analysis={analysis} tilt={tilt} recording={recording}
+              />
+            </div>
+          ) : null}
+
           <ToolDock
             orientation={orientation}
             active={activeTool}
@@ -402,6 +425,7 @@ export function CameraScreen() {
             onPauseToggle={() => (paused ? resumeRec() : pauseRec())}
           />
         </div>
+
       </div>
 
       {settings.mode === "qr" && !qr.supported && (
