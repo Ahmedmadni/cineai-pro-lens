@@ -1,5 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import type { Preset, Mode, Ratio, ResolutionKey } from "../types";
+import type { CompositionType } from "../components/overlays/CompositionOverlays";
+
 
 const STORAGE_KEY = "cineai:settings:v1";
 const PRESETS_KEY = "cineai:presets:v1";
@@ -45,7 +47,15 @@ export type Settings = {
   // Smart detection
   faceDetection: boolean;          // auto in portrait/beauty
   docEdges: boolean;               // auto in doc
+  // Wave B — diagnostics + assistant
+  showWaveform: boolean;
+  showVectorscope: boolean;
+  showLumaHistogram: boolean;
+  composition: CompositionType;
+  sceneAssistant: boolean;
+  contextualHud: boolean;
 };
+
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: "photo",
@@ -85,7 +95,14 @@ export const DEFAULT_SETTINGS: Settings = {
   shadowThreshold: 6,
   faceDetection: true,
   docEdges: true,
+  showWaveform: false,
+  showVectorscope: false,
+  showLumaHistogram: false,
+  composition: "off",
+  sceneAssistant: true,
+  contextualHud: true,
 };
+
 
 function load<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;

@@ -33,6 +33,16 @@ import { DocumentEdgesOverlay } from "./components/overlays/DocumentEdgesOverlay
 import { ModeGuide } from "./components/overlays/ModeOverlays";
 import { LevelIndicator } from "./components/overlays/LevelIndicator";
 import { FocusRing } from "./components/overlays/FocusRing";
+import { WaveformOverlay } from "./components/overlays/Waveform";
+import { VectorscopeOverlay } from "./components/overlays/Vectorscope";
+import { CompositionOverlay } from "./components/overlays/CompositionOverlays";
+
+import { ContextualHUD } from "./components/hud/ContextualHUD";
+import { RecordingHUD } from "./components/hud/RecordingHUD";
+import { SceneAssistantToast } from "./components/hud/SceneAssistant";
+import { useStorageBattery } from "./hooks/useStorageBattery";
+import { useSceneAssistant } from "./hooks/useSceneAssistant";
+
 
 import { FiltersPanel } from "./components/panels/FiltersPanel";
 import { LightPanel } from "./components/panels/LightPanel";
@@ -122,7 +132,28 @@ export function CameraScreen() {
   const docEdges = useDocumentEdges(videoRef, wantDocEdges && ready, 3);
   const mirroredPreview = facing === "user" && settings.mirror;
 
+  // Wave B: recording metrics + scene assistant
+  const storage = useStorageBattery(recording, elapsed, effectiveFps);
+  const assistant = useSceneAssistant({
+    enabled: settings.sceneAssistant && ready,
+    mode: settings.mode, analysis, faces: faces.faces, tilt, recording,
+  });
+  const [dismissedAssistantId, setDismissedAssistantId] = useState<string | null>(null);
+  const activeAssistant = assistant && assistant.id !== dismissedAssistantId ? assistant : null;
+
+  const onAssistantAction = useCallback((s: { action?: string }) => {
+    switch (s.action) {
+      case "enable-hdr": update("hdr", true); break;
+      case "enable-night": update("mode", "night"); break;
+      case "enable-portrait": update("mode", "portrait"); break;
+      case "level": update("showLevel", true); break;
+      default: break;
+    }
+    setDismissedAssistantId(assistant?.id ?? null);
+  }, [assistant, update]);
+
   useEffect(() => { if (qr.result) setQrResult(qr.result); }, [qr.result]);
+
 
   useEffect(() => {
     const adv: MediaTrackConstraintSet[] = [];
@@ -252,12 +283,21 @@ export function CameraScreen() {
           <DocumentEdgesOverlay auto={docEdges.auto} confidence={docEdges.confidence} defaultQuad={docEdges.defaultQuad} />
         )}
         <ModeGuide mode={settings.mode} recording={recording} />
+        <CompositionOverlay type={settings.composition} />
         {settings.showHistogram && (
           <div className="absolute right-3 top-20 z-10"><Histogram data={histogram} /></div>
         )}
-        {settings.audioMonitor && isVideo && (
+        {settings.showLumaHistogram && histogram && (
+          <div className="absolute right-3 top-20 z-10 rounded-md bg-black/60 p-1.5 backdrop-blur">
+            <Histogram data={{ r: histogram.g, g: histogram.g, b: histogram.g, max: histogram.max }} />
+          </div>
+        )}
+        <WaveformOverlay videoRef={videoRef} enabled={settings.showWaveform && ready} />
+        <VectorscopeOverlay videoRef={videoRef} enabled={settings.showVectorscope && ready} />
+        {settings.audioMonitor && isVideo && !recording && (
           <div className="absolute right-3 top-32 z-10"><AudioMeter level={audioLevel} /></div>
         )}
+
 
         {/* Tap-to-focus indicator */}
         <FocusRing pulse={tapPulse} />
@@ -342,6 +382,29 @@ export function CameraScreen() {
         }`}
       >
         <div className="pointer-events-auto">
+          {/* Recording HUD replaces the contextual HUD while capturing video */}
+          {recording ? (
+            <div className={`mb-2 flex ${isLandscape ? "justify-start pl-2" : "justify-center"}`}>
+              <RecordingHUD
+                elapsed={elapsed} paused={paused}
+                fps={effectiveFps} bitrate={settings.bitrate} resolution={settings.resolution}
+                audioLevel={audioLevel}
+                storageGB={storage.storageGB} batteryPct={storage.batteryPct}
+                charging={storage.charging} thermal={storage.thermal}
+              />
+            </div>
+          ) : settings.contextualHud ? (
+            <div className="mb-2">
+              <ContextualHUD
+                mode={settings.mode}
+                iso={settings.iso} shutter={settings.shutter} exposure={exposure}
+                resolution={settings.resolution} fps={effectiveFps} bitrate={settings.bitrate}
+                faces={faces.faces} meanLuma={analysis.meanLuma}
+                analysis={analysis} tilt={tilt} recording={recording}
+              />
+            </div>
+          ) : null}
+
           <ToolDock
             orientation={orientation}
             active={activeTool}
@@ -362,7 +425,23 @@ export function CameraScreen() {
             onPauseToggle={() => (paused ? resumeRec() : pauseRec())}
           />
         </div>
+
       </div>
+
+      {/* ============ SCENE ASSISTANT TOAST ============ */}
+      <div
+        className={`pointer-events-none absolute z-40 ${
+          isLandscape ? "left-24 top-4" : "inset-x-0 top-16 flex justify-center"
+        }`}
+      >
+        <SceneAssistantToast
+          suggestion={activeAssistant}
+          onDismiss={() => setDismissedAssistantId(assistant?.id ?? null)}
+          onAction={onAssistantAction}
+        />
+      </div>
+
+
 
       {settings.mode === "qr" && !qr.supported && (
         <div className="absolute inset-x-4 bottom-44 z-20 rounded-xl bg-black/80 p-3 text-center text-xs text-white/70">

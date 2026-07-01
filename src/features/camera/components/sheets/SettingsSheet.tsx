@@ -3,6 +3,12 @@ import { Sheet, Section, Chips, Chip, Toggle } from "./Sheet";
 import { RESOLUTIONS, FPS_OPTIONS, BITRATE_OPTIONS, RATIOS, TIMER_OPTIONS } from "../../constants/specs";
 import type { Settings } from "../../hooks/useSettingsStore";
 
+const LABEL_COMPOSITION: Record<string, string> = {
+  off: "إيقاف", thirds: "الأثلاث", golden: "الذهبية", spiral: "الحلزون",
+  triangle: "المثلث", symmetry: "التماثل", leading: "خطوط قيادة", headroom: "هامش الرأس",
+};
+
+
 type Props = {
   onClose: () => void;
   settings: Settings;
@@ -96,12 +102,33 @@ export function SettingsSheet({ onClose, settings, update, reset }: Props) {
         </div>
       </Section>
 
-      <Section title="الكشف الذكي">
+      <Section title="الكشف الذكي والمساعد">
         <div className="space-y-2">
           <Toggle label="كشف الوجه ومحاذاة العيون" icon={<Scan className="h-4 w-4" />} value={settings.faceDetection} onChange={(v) => update("faceDetection", v)} />
           <Toggle label="كشف حواف المستند (وضع Document)" icon={<ScanLine className="h-4 w-4" />} value={settings.docEdges} onChange={(v) => update("docEdges", v)} />
+          <Toggle label="مساعد المشهد الذكي" icon={<Activity className="h-4 w-4" />} value={settings.sceneAssistant} onChange={(v) => update("sceneAssistant", v)} />
+          <Toggle label="لوحة معلومات الوضع (HUD)" icon={<Activity className="h-4 w-4" />} value={settings.contextualHud} onChange={(v) => update("contextualHud", v)} />
         </div>
       </Section>
+
+      <Section title="أدوات المراقبة الاحترافية">
+        <div className="space-y-2">
+          <Toggle label="Waveform Monitor" icon={<Activity className="h-4 w-4" />} value={settings.showWaveform} onChange={(v) => update("showWaveform", v)} />
+          <Toggle label="Vectorscope" icon={<Activity className="h-4 w-4" />} value={settings.showVectorscope} onChange={(v) => update("showVectorscope", v)} />
+          <Toggle label="Luma Histogram" icon={<Activity className="h-4 w-4" />} value={settings.showLumaHistogram} onChange={(v) => update("showLumaHistogram", v)} />
+        </div>
+      </Section>
+
+      <Section title="مرشدات التكوين">
+        <Chips>
+          {(["off","thirds","golden","spiral","triangle","symmetry","leading","headroom"] as const).map((c) => (
+            <Chip key={c} active={settings.composition === c} onClick={() => update("composition", c)}>
+              {LABEL_COMPOSITION[c]}
+            </Chip>
+          ))}
+        </Chips>
+      </Section>
+
 
 
       <Section title="جودة الفيديو والصوت">
