@@ -428,6 +428,21 @@ export function CameraScreen() {
 
       </div>
 
+      {/* ============ SCENE ASSISTANT TOAST ============ */}
+      <div
+        className={`pointer-events-none absolute z-40 ${
+          isLandscape ? "left-24 top-4" : "inset-x-0 top-16 flex justify-center"
+        }`}
+      >
+        <SceneAssistantToast
+          suggestion={activeAssistant}
+          onDismiss={() => setDismissedAssistantId(assistant?.id ?? null)}
+          onAction={onAssistantAction}
+        />
+      </div>
+
+
+
       {settings.mode === "qr" && !qr.supported && (
         <div className="absolute inset-x-4 bottom-44 z-20 rounded-xl bg-black/80 p-3 text-center text-xs text-white/70">
           متصفحك لا يدعم BarcodeDetector — جرّب Chrome/Edge على Android.
