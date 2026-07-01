@@ -132,7 +132,28 @@ export function CameraScreen() {
   const docEdges = useDocumentEdges(videoRef, wantDocEdges && ready, 3);
   const mirroredPreview = facing === "user" && settings.mirror;
 
+  // Wave B: recording metrics + scene assistant
+  const storage = useStorageBattery(recording, elapsed, effectiveFps);
+  const assistant = useSceneAssistant({
+    enabled: settings.sceneAssistant && ready,
+    mode: settings.mode, analysis, faces: faces.faces, tilt, recording,
+  });
+  const [dismissedAssistantId, setDismissedAssistantId] = useState<string | null>(null);
+  const activeAssistant = assistant && assistant.id !== dismissedAssistantId ? assistant : null;
+
+  const onAssistantAction = useCallback((s: { action?: string }) => {
+    switch (s.action) {
+      case "enable-hdr": update("hdr", true); break;
+      case "enable-night": update("mode", "night"); break;
+      case "enable-portrait": update("mode", "portrait"); break;
+      case "level": update("showLevel", true); break;
+      default: break;
+    }
+    setDismissedAssistantId(assistant?.id ?? null);
+  }, [assistant, update]);
+
   useEffect(() => { if (qr.result) setQrResult(qr.result); }, [qr.result]);
+
 
   useEffect(() => {
     const adv: MediaTrackConstraintSet[] = [];
