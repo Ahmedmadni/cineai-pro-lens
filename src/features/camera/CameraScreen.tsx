@@ -33,6 +33,16 @@ import { DocumentEdgesOverlay } from "./components/overlays/DocumentEdgesOverlay
 import { ModeGuide } from "./components/overlays/ModeOverlays";
 import { LevelIndicator } from "./components/overlays/LevelIndicator";
 import { FocusRing } from "./components/overlays/FocusRing";
+import { WaveformOverlay } from "./components/overlays/Waveform";
+import { VectorscopeOverlay } from "./components/overlays/Vectorscope";
+import { CompositionOverlay } from "./components/overlays/CompositionOverlays";
+
+import { ContextualHUD } from "./components/hud/ContextualHUD";
+import { RecordingHUD } from "./components/hud/RecordingHUD";
+import { SceneAssistantToast } from "./components/hud/SceneAssistant";
+import { useStorageBattery } from "./hooks/useStorageBattery";
+import { useSceneAssistant } from "./hooks/useSceneAssistant";
+
 
 import { FiltersPanel } from "./components/panels/FiltersPanel";
 import { LightPanel } from "./components/panels/LightPanel";
