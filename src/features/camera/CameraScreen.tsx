@@ -283,12 +283,21 @@ export function CameraScreen() {
           <DocumentEdgesOverlay auto={docEdges.auto} confidence={docEdges.confidence} defaultQuad={docEdges.defaultQuad} />
         )}
         <ModeGuide mode={settings.mode} recording={recording} />
+        <CompositionOverlay type={settings.composition} />
         {settings.showHistogram && (
           <div className="absolute right-3 top-20 z-10"><Histogram data={histogram} /></div>
         )}
-        {settings.audioMonitor && isVideo && (
+        {settings.showLumaHistogram && histogram && (
+          <div className="absolute right-3 top-20 z-10 rounded-md bg-black/60 p-1.5 backdrop-blur">
+            <Histogram data={{ r: histogram.g, g: histogram.g, b: histogram.g, max: histogram.max }} />
+          </div>
+        )}
+        <WaveformOverlay videoRef={videoRef} enabled={settings.showWaveform && ready} />
+        <VectorscopeOverlay videoRef={videoRef} enabled={settings.showVectorscope && ready} />
+        {settings.audioMonitor && isVideo && !recording && (
           <div className="absolute right-3 top-32 z-10"><AudioMeter level={audioLevel} /></div>
         )}
+
 
         {/* Tap-to-focus indicator */}
         <FocusRing pulse={tapPulse} />
