@@ -460,7 +460,23 @@ export function CameraScreen() {
           orientation={orientation}
           filterId={settings.filterId} intensity={settings.filterIntensity}
           category={settings.filterCategory as FilterCategory | "all"}
-          onSelect={(id) => update("filterId", id)}
+          favorites={settings.filterFavorites}
+          recents={settings.filterRecents}
+          beforeAfter={settings.beforeAfter}
+          onToggleBeforeAfter={() => update("beforeAfter", !settings.beforeAfter)}
+          onToggleFavorite={(id) => {
+            const next = settings.filterFavorites.includes(id)
+              ? settings.filterFavorites.filter((x) => x !== id)
+              : [id, ...settings.filterFavorites];
+            update("filterFavorites", next);
+          }}
+          onSelect={(id) => {
+            update("filterId", id);
+            if (id !== "none") {
+              const next = [id, ...settings.filterRecents.filter((x) => x !== id)].slice(0, 8);
+              update("filterRecents", next);
+            }
+          }}
           onCategory={(c) => update("filterCategory", c)}
           onIntensity={(v) => update("filterIntensity", v)}
           onClose={() => setActiveTool(null)}
