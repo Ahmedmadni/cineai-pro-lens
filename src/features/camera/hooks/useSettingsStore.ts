@@ -107,6 +107,11 @@ export const DEFAULT_SETTINGS: Settings = {
   composition: "off",
   sceneAssistant: true,
   contextualHud: true,
+  useFilterEngine: true,
+  filterFavorites: [],
+  filterRecents: [],
+  beforeAfter: false,
+  beforeAfterFraction: 0.5,
 };
 
 
