@@ -1,49 +1,69 @@
-## Phase 2: Native Polish — Execution Plan
+# Wave C — Professional Imaging Engine
 
-The scope you listed (18 sections) is roughly 3–5 weeks of focused work. To ship real quality instead of shallow touches everywhere, I'll execute it in **4 focused waves**, each independently shippable. Please confirm the order or reshuffle.
-
----
-
-### Wave A — Foundation: Motion + Glass + Haptics (the "feel")
-Touches every component, so it goes first.
-
-1. **Install `framer-motion`** and create `src/features/camera/motion/` with shared spring presets (`panel`, `chip`, `capture`, `focus`) — one source of truth for durations/easings.
-2. **Glass tokens** in `styles.css`: `--glass-bg`, `--glass-border`, `--glass-shadow`, `--glass-blur` (with `@supports` fallback). Replace flat `bg-black/40` across `FloatingPanel`, `ProTopBar`, `ToolDock`, `CaptureRow`, `ModeSegmented`.
-3. **Gesture-driven panels**: rebuild `FloatingPanel` on framer-motion `drag="y"` (portrait) / `drag="x"` (landscape) with velocity-based dismiss, rubber-band resistance, and `AnimatePresence` enter/exit springs.
-4. **Haptics hook** `useHaptics.ts` wrapping `navigator.vibrate` with semantic events (`tap`, `capture`, `lock`, `modeChange`, `warning`). Wire into capture button, mode switch, focus tap, AE/AF lock.
-5. **Unify radius/spacing/typography tokens** — single pass to remove inconsistencies (`rounded-2xl` vs `rounded-3xl` vs `rounded-full` chaos).
-
-### Wave B — Contextual HUD + Focus System
-6. **Mode-aware HUD**: new `<ContextualHUD mode={...}/>` component that renders only the chips relevant to the active mode (Video → Res/FPS/Timer/Audio; Photo → ISO/Shutter/EV; Portrait → face guides; Night → exposure timer; Document → edges). Drops the always-on chip soup.
-7. **Premium focus ring**: rebuild tap-to-focus as animated SVG square (gold), with breathing loop, success pulse (scale + fade), failure shake. Add subject-tracking variant that follows face box.
-8. **Recording experience**: animated REC dot, pulsing red border ring on viewfinder, blinking tabular timer, live waveform from `useAudioMeter`, storage/battery warnings via `navigator.storage.estimate` + `getBattery()`.
-
-### Wave C — Gestures + Filter UX + Gallery
-9. **Gesture layer** on viewfinder: single-tap focus, double-tap reset, long-press AE/AF lock (with lock badge), pinch zoom (already partial — make smooth with momentum), horizontal swipe = gallery / last capture, vertical swipe = manual / quick settings, two-finger swipe = exposure lock. Built on `@use-gesture/react` (lighter than rolling our own).
-10. **Filter strip upgrade**: live thumbnail previews (sample one frame, apply each filter's CSS to mini canvas), favorites + recents (persisted in `useSettingsStore`), before/after split drag.
-11. **Gallery v2**: timeline grouping by day, fast preview on long-press, video duration badge, favorites toggle, virtualized grid (`@tanstack/react-virtual`).
-
-### Wave D — Assistant + PWA + Final Audit
-12. **AI scene assistant**: non-blocking toast pipeline driven by existing `useSceneAnalysis` + `useFaceDetection` + `useDeviceTilt`. Rate-limited (one suggestion / 4s, dismissable).
-13. **PWA hardening**: Wake Lock during recording, Share Target + File Handling in manifest, splash screen, app shortcuts. (Skipping push notifications — needs backend + user opt-in flow that isn't requested.)
-14. **Accessibility pass**: `aria-label` on every icon button, focus-visible rings, keyboard shortcuts (Space=capture, V=video, F=filters, 1-6=tools), high-contrast toggle in settings, min 44×44 tap targets.
-15. **Performance pass**: `React.memo` on overlays, `useMemo` histogram polygons, lazy-load all panels via `lazy()`, throttle requestAnimationFrame loops to 30fps when idle, remove unused console.logs.
-16. **Final consistency audit**: single spacing scale, single icon size (20px chrome / 24px primary), single radius scale, single transition duration set. Remove all placeholders/debug elements.
+Your spec covers 14 phases. Shipping all of them in one turn would produce thousands of lines of untested code, blow the bundle budget, and destabilize the working Wave A/B foundation. I'll split Wave C into **4 sub-waves**, each independently shippable and reviewable. This plan covers **C1** in detail and outlines C2–C4 so you can approve or reorder.
 
 ---
 
-### What I'm NOT doing (and why)
-- **Sound feedback** — listed as optional; adds asset weight, defer unless requested.
-- **AI tagging in gallery** — requires backend/AI Gateway calls; out of scope for "polish" phase.
-- **Voice guidance, screen reader full pass** — will add ARIA + keyboard but full TTS narration is its own feature.
-- **Folders/search in gallery** — needs persistent storage model; current gallery is in-memory. Flag for Phase 3.
-- **Push notifications** — no use case yet in a camera app.
+## Wave C1 — Interaction + Live Filter Engine (this turn)
 
-### Technical notes
-- New deps: `framer-motion`, `@use-gesture/react`, `@tanstack/react-virtual` (~45kb gzipped total).
-- No backend / Supabase changes. No new routes.
-- Each wave ships independently; you can stop after any wave.
+Foundation for everything else. No new backend, no new heavy deps beyond `@use-gesture/react`.
+
+### 1. Gesture Engine (`hooks/useCameraGestures.ts`)
+Single hook wrapping `@use-gesture/react` on the viewfinder surface:
+- **Tap** → focus at point (existing `pulse` API)
+- **Double-tap** → reset AE/AF, clear manual overrides
+- **Long-press (500ms)** → AE/AF lock toggle + `haptic("lock")`
+- **Pinch** → zoom (mapped to `capabilities.zoom` via `applyConstraints`)
+- **Swipe L/R/U/D** → gallery / last capture peek / manual sheet / quick settings
+- **2-finger swipe vertical** → exposure lock
+- **Double-pinch** (rapid) → cycle facing / lens
+Each maps to a semantic haptic event. Existing tap-to-focus logic in `CameraScreen` is replaced by this hook.
+
+### 2. Live Filter Engine (`engine/filters/`)
+GPU-accelerated pipeline behind the existing CSS filter fallback.
+- `WebGLFilterRenderer.ts` — WebGL2 context on an offscreen `<canvas>` overlaying the `<video>`; single fragment shader with uniform block driven by filter params.
+- `FilterProgram.ts` — shader builder combining: temperature, tint, contrast, highlights, shadows, saturation, vibrance, fade, grain, bloom, halation, split-tone, color shift.
+- `useFilterEngine.ts` — RAF loop, auto-fallback to CSS when WebGL missing or perf < 45fps (moving avg).
+- Public API: `engine.setFilter(id, params)` + `engine.capture(): ImageBitmap` used by `useCapture` so photos bake in the shader result.
+
+### 3. Filter UX
+- Extend `FilterDef` with `params: FilterParams` defaults (typed).
+- `FiltersPanel` gets a param sub-sheet (sliders for the 13 params) with reset-per-param.
+- **Before/After split**: drag handle over viewfinder (new `BeforeAfterSplit.tsx`).
+- **Favorites / Recents** persisted in `useSettingsStore`.
+- **Search** input + fuzzy match on name/category.
+
+### What C1 does NOT include
+LUTs, gallery v2, metadata inspector, export center, plugins, AI modules, worker pipeline. Those are C2–C4.
 
 ---
 
-**Confirm to proceed with Wave A**, or tell me which wave to start with / reorder / drop.
+## Wave C2 — LUT Engine + Capture Pipeline
+- `.cube` / `.3dl` parser → 3D texture uploaded to WebGL as sampler3D.
+- LUT library UI (import/export/intensity/blend), bundled starter LUTs.
+- Modular capture pipeline: `Capture → Buffer → GPU → (AI stub) → Preview → Save`.
+- Metadata sidecar written at capture time (ISO/shutter/wb/lens/filter/LUT/geo-opt-in).
+
+## Wave C3 — Gallery V2 + Metadata Inspector + Export Center
+- Virtualized gallery (`@tanstack/react-virtual`), timeline groups, albums, favorites, tags, search, RAW/video badges, storage indicator.
+- Metadata inspector drawer with full EXIF-style readout + JSON export.
+- Export center: format/resolution/bitrate/codec/quality/watermark/filename template. Background queue (pause/resume/cancel/retry/progress) via a small in-memory store; Web Worker for image encoding.
+
+## Wave C4 — Smart Recommendations + Plugin Arch + Perf/Prod Audit
+- Scene → filter recommendation (extends existing `useSceneAnalysis`), non-blocking toast reusing `SceneAssistant` pipeline.
+- Plugin registry (`engine/plugins/`): typed contribution points for filters, LUTs, exporters, overlays, AI modules. In-repo modules become the first "plugins".
+- AI module stubs (noise-reduce, upscale, sharpen…) as lazy-loaded plugins with a common interface — real models later.
+- Perf audit: `React.memo` sweep, OffscreenCanvas for histogram/waveform/vectorscope where supported, idle-scheduling, 30fps clamp when no motion, bundle-size review, a11y sweep, PWA hardening (Wake Lock, splash, Share Target).
+- Optional folder reshape (`camera-core / -engine / -ui / -export / -gallery / -plugins / -utils`) as a pure move commit at the end.
+
+---
+
+## Technical notes
+- No new backend. Everything client-side.
+- Deps added in C1: `@use-gesture/react` only. C2 adds a tiny LUT parser (in-repo, no dep). C3 adds `@tanstack/react-virtual`. C4 no new deps.
+- WebGL renderer degrades to today's CSS filters on unsupported devices; behavior parity guaranteed.
+- All new modules live under `src/features/camera/engine/` to keep the eventual package split trivial.
+
+---
+
+**Approve C1 to start, or tell me to reorder / drop phases.**
