@@ -313,7 +313,7 @@ export function CameraScreen() {
         {/* GPU filter engine canvas — mirrors video texture with parametric shader */}
         <canvas
           ref={glCanvasRef}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
           style={{ display: useGpuFilter ? "block" : "none" }}
         />
 
