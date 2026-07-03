@@ -54,6 +54,12 @@ export type Settings = {
   composition: CompositionType;
   sceneAssistant: boolean;
   contextualHud: boolean;
+  // Wave C1 — Live filter engine + filter UX
+  useFilterEngine: boolean;
+  filterFavorites: string[];
+  filterRecents: string[];
+  beforeAfter: boolean;
+  beforeAfterFraction: number;
 };
 
 
@@ -101,6 +107,11 @@ export const DEFAULT_SETTINGS: Settings = {
   composition: "off",
   sceneAssistant: true,
   contextualHud: true,
+  useFilterEngine: true,
+  filterFavorites: [],
+  filterRecents: [],
+  beforeAfter: false,
+  beforeAfterFraction: 0.5,
 };
 
 

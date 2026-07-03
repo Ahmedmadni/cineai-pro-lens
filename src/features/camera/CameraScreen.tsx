@@ -17,6 +17,11 @@ import { useAutoMode } from "./hooks/useAutoMode";
 import { FILTERS, withIntensity } from "./constants/filters";
 import { getMode } from "./constants/modes";
 import { TIMER_OPTIONS } from "./constants/specs";
+import { getParamsFor } from "./engine/filters/presets";
+import { useFilterEngine } from "./engine/filters/useFilterEngine";
+import { useCameraGestures } from "./hooks/useCameraGestures";
+import { useHaptics } from "./hooks/useHaptics";
+import { BeforeAfterSplit } from "./components/overlays/BeforeAfterSplit";
 
 import { ProTopBar } from "./components/shell/ProTopBar";
 import { ToolDock, type ToolKey } from "./components/shell/ToolDock";
@@ -94,6 +99,12 @@ export function CameraScreen() {
     () => withIntensity(filterDef.css, settings.filterIntensity),
     [filterDef, settings.filterIntensity],
   );
+  const filterParams = useMemo(() => {
+    const base = getParamsFor(filterDef.id);
+    return { ...base, intensity: base.intensity * settings.filterIntensity };
+  }, [filterDef.id, settings.filterIntensity]);
+  const glCanvasRef = useRef<HTMLCanvasElement>(null);
+  const haptic = useHaptics();
 
   const effectiveFps = useMemo(() => {
     if (settings.mode === "slowmo") return Math.max(settings.fps, 60);
@@ -131,6 +142,16 @@ export function CameraScreen() {
   const wantDocEdges = settings.docEdges && settings.mode === "doc";
   const docEdges = useDocumentEdges(videoRef, wantDocEdges && ready, 3);
   const mirroredPreview = facing === "user" && settings.mirror;
+
+  // Wave C1 — GPU filter engine. Renders to overlay canvas. Falls back to CSS.
+  const filterEngine = useFilterEngine({
+    videoRef, canvasRef: glCanvasRef,
+    enabled: settings.useFilterEngine && ready,
+    params: filterParams,
+    mirror: mirroredPreview,
+    split: { enabled: settings.beforeAfter, fraction: settings.beforeAfterFraction },
+  });
+  const useGpuFilter = settings.useFilterEngine && filterEngine.supported && ready;
 
   // Wave B: recording metrics + scene assistant
   const storage = useStorageBattery(recording, elapsed, effectiveFps);
@@ -231,16 +252,39 @@ export function CameraScreen() {
 
   // Tap-to-focus pulse animation marker (purely cosmetic feedback).
   const [tapPulse, setTapPulse] = useState<{ x: number; y: number; t: number } | null>(null);
-  const onPreviewTap = (e: React.PointerEvent<HTMLDivElement>) => {
-    autoHide.ping();
-    const rect = e.currentTarget.getBoundingClientRect();
-    setTapPulse({ x: e.clientX - rect.left, y: e.clientY - rect.top, t: Date.now() });
-  };
+  const [aeAfLocked, setAeAfLocked] = useState(false);
+  const [exposureLocked, setExposureLocked] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!tapPulse) return;
     const id = setTimeout(() => setTapPulse(null), 700);
     return () => clearTimeout(id);
   }, [tapPulse]);
+
+  // Wave C1 — Unified gesture engine
+  const { bind: gestureBind, attachTapHandlers } = useCameraGestures(
+    {
+      onFocus: (x, y) => { autoHide.ping(); setTapPulse({ x, y, t: Date.now() }); },
+      onResetFocus: () => {
+        autoHide.ping();
+        setZoom(1); setExposure(0);
+        update("iso", null); update("shutter", null); update("wb", null); update("focusManual", null);
+        setAeAfLocked(false); setExposureLocked(false);
+      },
+      onLockToggle: () => { autoHide.ping(); setAeAfLocked((v) => !v); },
+      onZoom: (z) => { autoHide.ping(); setZoom(z); },
+      onSwipeLeft: () => { autoHide.ping(); if (captures[0]) setPreview(captures[0]); },
+      onSwipeRight: () => { autoHide.ping(); if (captures[0]) setPreview(captures[0]); },
+      onSwipeUp: () => { autoHide.ping(); setActiveTool("pro"); },
+      onSwipeDown: () => { autoHide.ping(); setShowSettings(true); },
+      onExposureLock: () => { autoHide.ping(); setExposureLocked((v) => !v); },
+      onCycleLens: () => { autoHide.ping(); haptic("select"); flipCamera(); },
+    },
+    { currentZoom: zoom, zoomRange: caps.zoom ?? { min: 1, max: 5 }, enabled: !anyPanelOpen },
+  );
+
+  useEffect(() => attachTapHandlers(previewRef.current), [attachTapHandlers]);
 
   return (
     <div
@@ -252,18 +296,52 @@ export function CameraScreen() {
     >
       {/* ============ FULLSCREEN PREVIEW (background) ============ */}
       <div
+        ref={previewRef}
         className="absolute inset-0 z-0 bg-black"
-        onPointerDown={onPreviewTap}
+        {...gestureBind()}
       >
         <video
           ref={videoRef}
           playsInline muted autoPlay
           className="absolute inset-0 h-full w-full object-cover"
           style={{
-            filter: filterCss === "none" ? undefined : filterCss,
+            filter: useGpuFilter ? undefined : (filterCss === "none" ? undefined : filterCss),
             transform: mirroredPreview ? "scaleX(-1)" : undefined,
+            visibility: useGpuFilter ? "hidden" : "visible",
           }}
         />
+        {/* GPU filter engine canvas — mirrors video texture with parametric shader */}
+        <canvas
+          ref={glCanvasRef}
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+          style={{ display: useGpuFilter ? "block" : "none" }}
+        />
+
+        {/* Before/After split handle */}
+        {useGpuFilter && settings.beforeAfter && (
+          <BeforeAfterSplit
+            fraction={settings.beforeAfterFraction}
+            onFraction={(v) => update("beforeAfterFraction", v)}
+            onClose={() => update("beforeAfter", false)}
+          />
+        )}
+
+        {/* Lock badges */}
+        {(aeAfLocked || exposureLocked) && (
+          <div className="pointer-events-none absolute left-1/2 top-24 z-10 flex -translate-x-1/2 gap-1.5">
+            {aeAfLocked && (
+              <span className="rounded-full bg-primary/90 px-2.5 py-1 text-[10px] font-bold text-primary-foreground shadow-lg">
+                AE/AF LOCK
+              </span>
+            )}
+            {exposureLocked && (
+              <span className="rounded-full bg-sky-500/90 px-2.5 py-1 text-[10px] font-bold text-white shadow-lg">
+                AE LOCK
+              </span>
+            )}
+          </div>
+        )}
+
 
         {/* Overlays bound to the live preview */}
         {settings.grid && <GridOverlay />}
@@ -455,7 +533,23 @@ export function CameraScreen() {
           orientation={orientation}
           filterId={settings.filterId} intensity={settings.filterIntensity}
           category={settings.filterCategory as FilterCategory | "all"}
-          onSelect={(id) => update("filterId", id)}
+          favorites={settings.filterFavorites}
+          recents={settings.filterRecents}
+          beforeAfter={settings.beforeAfter}
+          onToggleBeforeAfter={() => update("beforeAfter", !settings.beforeAfter)}
+          onToggleFavorite={(id) => {
+            const next = settings.filterFavorites.includes(id)
+              ? settings.filterFavorites.filter((x) => x !== id)
+              : [id, ...settings.filterFavorites];
+            update("filterFavorites", next);
+          }}
+          onSelect={(id) => {
+            update("filterId", id);
+            if (id !== "none") {
+              const next = [id, ...settings.filterRecents.filter((x) => x !== id)].slice(0, 8);
+              update("filterRecents", next);
+            }
+          }}
           onCategory={(c) => update("filterCategory", c)}
           onIntensity={(v) => update("filterIntensity", v)}
           onClose={() => setActiveTool(null)}
