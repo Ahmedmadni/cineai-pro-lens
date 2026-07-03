@@ -252,16 +252,39 @@ export function CameraScreen() {
 
   // Tap-to-focus pulse animation marker (purely cosmetic feedback).
   const [tapPulse, setTapPulse] = useState<{ x: number; y: number; t: number } | null>(null);
-  const onPreviewTap = (e: React.PointerEvent<HTMLDivElement>) => {
-    autoHide.ping();
-    const rect = e.currentTarget.getBoundingClientRect();
-    setTapPulse({ x: e.clientX - rect.left, y: e.clientY - rect.top, t: Date.now() });
-  };
+  const [aeAfLocked, setAeAfLocked] = useState(false);
+  const [exposureLocked, setExposureLocked] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!tapPulse) return;
     const id = setTimeout(() => setTapPulse(null), 700);
     return () => clearTimeout(id);
   }, [tapPulse]);
+
+  // Wave C1 — Unified gesture engine
+  const { bind: gestureBind, attachTapHandlers } = useCameraGestures(
+    {
+      onFocus: (x, y) => { autoHide.ping(); setTapPulse({ x, y, t: Date.now() }); },
+      onResetFocus: () => {
+        autoHide.ping();
+        setZoom(1); setExposure(0);
+        update("iso", null); update("shutter", null); update("wb", null); update("focusManual", null);
+        setAeAfLocked(false); setExposureLocked(false);
+      },
+      onLockToggle: () => { autoHide.ping(); setAeAfLocked((v) => !v); },
+      onZoom: (z) => { autoHide.ping(); setZoom(z); },
+      onSwipeLeft: () => { autoHide.ping(); if (captures[0]) setPreview(captures[0]); },
+      onSwipeRight: () => { autoHide.ping(); if (captures[0]) setPreview(captures[0]); },
+      onSwipeUp: () => { autoHide.ping(); setActiveTool("pro"); },
+      onSwipeDown: () => { autoHide.ping(); setShowSettings(true); },
+      onExposureLock: () => { autoHide.ping(); setExposureLocked((v) => !v); },
+      onCycleLens: () => { autoHide.ping(); haptic("select"); flipCamera(); },
+    },
+    { currentZoom: zoom, zoomRange: caps.zoom ?? { min: 1, max: 5 }, enabled: !anyPanelOpen },
+  );
+
+  useEffect(() => attachTapHandlers(previewRef.current), [attachTapHandlers]);
 
   return (
     <div
@@ -273,18 +296,52 @@ export function CameraScreen() {
     >
       {/* ============ FULLSCREEN PREVIEW (background) ============ */}
       <div
+        ref={previewRef}
         className="absolute inset-0 z-0 bg-black"
-        onPointerDown={onPreviewTap}
+        {...gestureBind()}
       >
         <video
           ref={videoRef}
           playsInline muted autoPlay
           className="absolute inset-0 h-full w-full object-cover"
           style={{
-            filter: filterCss === "none" ? undefined : filterCss,
+            filter: useGpuFilter ? undefined : (filterCss === "none" ? undefined : filterCss),
             transform: mirroredPreview ? "scaleX(-1)" : undefined,
+            visibility: useGpuFilter ? "hidden" : "visible",
           }}
         />
+        {/* GPU filter engine canvas — mirrors video texture with parametric shader */}
+        <canvas
+          ref={glCanvasRef}
+          className="absolute inset-0 h-full w-full object-cover"
+          style={{ display: useGpuFilter ? "block" : "none" }}
+        />
+
+        {/* Before/After split handle */}
+        {useGpuFilter && settings.beforeAfter && (
+          <BeforeAfterSplit
+            fraction={settings.beforeAfterFraction}
+            onFraction={(v) => update("beforeAfterFraction", v)}
+            onClose={() => update("beforeAfter", false)}
+          />
+        )}
+
+        {/* Lock badges */}
+        {(aeAfLocked || exposureLocked) && (
+          <div className="pointer-events-none absolute left-1/2 top-24 z-10 flex -translate-x-1/2 gap-1.5">
+            {aeAfLocked && (
+              <span className="rounded-full bg-primary/90 px-2.5 py-1 text-[10px] font-bold text-primary-foreground shadow-lg">
+                AE/AF LOCK
+              </span>
+            )}
+            {exposureLocked && (
+              <span className="rounded-full bg-sky-500/90 px-2.5 py-1 text-[10px] font-bold text-white shadow-lg">
+                AE LOCK
+              </span>
+            )}
+          </div>
+        )}
+
 
         {/* Overlays bound to the live preview */}
         {settings.grid && <GridOverlay />}
