@@ -17,6 +17,11 @@ import { useAutoMode } from "./hooks/useAutoMode";
 import { FILTERS, withIntensity } from "./constants/filters";
 import { getMode } from "./constants/modes";
 import { TIMER_OPTIONS } from "./constants/specs";
+import { getParamsFor } from "./engine/filters/presets";
+import { useFilterEngine } from "./engine/filters/useFilterEngine";
+import { useCameraGestures } from "./hooks/useCameraGestures";
+import { useHaptics } from "./hooks/useHaptics";
+import { BeforeAfterSplit } from "./components/overlays/BeforeAfterSplit";
 
 import { ProTopBar } from "./components/shell/ProTopBar";
 import { ToolDock, type ToolKey } from "./components/shell/ToolDock";
