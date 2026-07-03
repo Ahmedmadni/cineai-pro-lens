@@ -143,6 +143,16 @@ export function CameraScreen() {
   const docEdges = useDocumentEdges(videoRef, wantDocEdges && ready, 3);
   const mirroredPreview = facing === "user" && settings.mirror;
 
+  // Wave C1 — GPU filter engine. Renders to overlay canvas. Falls back to CSS.
+  const filterEngine = useFilterEngine({
+    videoRef, canvasRef: glCanvasRef,
+    enabled: settings.useFilterEngine && ready,
+    params: filterParams,
+    mirror: mirroredPreview,
+    split: { enabled: settings.beforeAfter, fraction: settings.beforeAfterFraction },
+  });
+  const useGpuFilter = settings.useFilterEngine && filterEngine.supported && ready;
+
   // Wave B: recording metrics + scene assistant
   const storage = useStorageBattery(recording, elapsed, effectiveFps);
   const assistant = useSceneAssistant({
