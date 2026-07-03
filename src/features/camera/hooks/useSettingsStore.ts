@@ -54,6 +54,12 @@ export type Settings = {
   composition: CompositionType;
   sceneAssistant: boolean;
   contextualHud: boolean;
+  // Wave C1 — Live filter engine + filter UX
+  useFilterEngine: boolean;
+  filterFavorites: string[];
+  filterRecents: string[];
+  beforeAfter: boolean;
+  beforeAfterFraction: number;
 };
 
 
