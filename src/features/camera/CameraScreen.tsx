@@ -99,6 +99,12 @@ export function CameraScreen() {
     () => withIntensity(filterDef.css, settings.filterIntensity),
     [filterDef, settings.filterIntensity],
   );
+  const filterParams = useMemo(() => {
+    const base = getParamsFor(filterDef.id);
+    return { ...base, intensity: base.intensity * settings.filterIntensity };
+  }, [filterDef.id, settings.filterIntensity]);
+  const glCanvasRef = useRef<HTMLCanvasElement>(null);
+  const haptic = useHaptics();
 
   const effectiveFps = useMemo(() => {
     if (settings.mode === "slowmo") return Math.max(settings.fps, 60);
