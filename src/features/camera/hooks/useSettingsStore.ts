@@ -60,6 +60,14 @@ export type Settings = {
   filterRecents: string[];
   beforeAfter: boolean;
   beforeAfterFraction: number;
+  // Wave C2 — LUT engine + color management + diagnostics
+  lutId: string | null;
+  lutIntensity: number;
+  lutBlend: "normal" | "multiply" | "screen" | "overlay" | "soft-light";
+  lutFavorites: string[];
+  lutRecents: string[];
+  colorSpace: "sRGB" | "DisplayP3" | "Rec709";
+  showDiagnostics: boolean;
 };
 
 
@@ -112,6 +120,13 @@ export const DEFAULT_SETTINGS: Settings = {
   filterRecents: [],
   beforeAfter: false,
   beforeAfterFraction: 0.5,
+  lutId: null,
+  lutIntensity: 1,
+  lutBlend: "normal",
+  lutFavorites: [],
+  lutRecents: [],
+  colorSpace: "sRGB",
+  showDiagnostics: false,
 };
 
 
