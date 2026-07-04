@@ -5,7 +5,10 @@ import { getCaptureQueue, type Job } from "./CaptureQueue";
 export function useCaptureQueue() {
   const q = getCaptureQueue();
   const [jobs, setJobs] = useState<Job[]>(() => q.list());
-  useEffect(() => q.subscribe(setJobs), [q]);
+  useEffect(() => {
+    const unsub = q.subscribe(setJobs);
+    return () => { unsub(); };
+  }, [q]);
   return {
     jobs,
     enqueue: q.enqueue.bind(q),
