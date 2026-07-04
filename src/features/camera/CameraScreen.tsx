@@ -295,6 +295,18 @@ export function CameraScreen() {
 
   useEffect(() => attachTapHandlers(previewRef.current), [attachTapHandlers]);
 
+  // Wave C2 — Ctrl+Shift+D toggles the hidden developer diagnostics panel.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === "D" || e.key === "d")) {
+        e.preventDefault();
+        update("showDiagnostics", !settings.showDiagnostics);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settings.showDiagnostics, update]);
+
   return (
     <div
       className="fixed inset-0 overflow-hidden bg-black text-white"
@@ -561,6 +573,32 @@ export function CameraScreen() {
           }}
           onCategory={(c) => update("filterCategory", c)}
           onIntensity={(v) => update("filterIntensity", v)}
+          onClose={() => setActiveTool(null)}
+        />
+      )}
+      {activeTool === "lut" && (
+        <LutPanel
+          orientation={orientation}
+          activeId={settings.lutId}
+          intensity={settings.lutIntensity}
+          blend={settings.lutBlend}
+          favorites={settings.lutFavorites}
+          recents={settings.lutRecents}
+          onSelect={(id) => {
+            update("lutId", id);
+            if (id) {
+              const next = [id, ...settings.lutRecents.filter((x) => x !== id)].slice(0, 8);
+              update("lutRecents", next);
+            }
+          }}
+          onIntensity={(v) => update("lutIntensity", v)}
+          onBlend={(b) => update("lutBlend", b)}
+          onToggleFavorite={(id) => {
+            const next = settings.lutFavorites.includes(id)
+              ? settings.lutFavorites.filter((x) => x !== id)
+              : [id, ...settings.lutFavorites];
+            update("lutFavorites", next);
+          }}
           onClose={() => setActiveTool(null)}
         />
       )}
