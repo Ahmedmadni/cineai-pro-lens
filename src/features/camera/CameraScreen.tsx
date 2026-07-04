@@ -661,6 +661,11 @@ export function CameraScreen() {
         />
       )}
 
+      <DiagnosticsPanel
+        active={settings.showDiagnostics}
+        onClose={() => update("showDiagnostics", false)}
+      />
+
       <style>{`
         @keyframes fadeOut { from { opacity: 1 } to { opacity: 0 } }
       `}</style>
