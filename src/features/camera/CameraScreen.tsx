@@ -60,6 +60,10 @@ import { ModePickerPanel } from "./components/panels/ModePickerPanel";
 import { SettingsSheet } from "./components/sheets/SettingsSheet";
 import { PresetsSheet } from "./components/sheets/PresetsSheet";
 import { GalleryViewer } from "./components/gallery/GalleryViewer";
+import { LutPanel } from "./components/panels/LutPanel";
+import { DiagnosticsPanel } from "./components/overlays/DiagnosticsPanel";
+import { useLuts } from "./engine/lut/useLuts";
+import { perfMonitor } from "./engine/diagnostics/PerfMonitor";
 
 /**
  * CameraScreen — Fullscreen "native camera" shell.
@@ -143,13 +147,18 @@ export function CameraScreen() {
   const docEdges = useDocumentEdges(videoRef, wantDocEdges && ready, 3);
   const mirroredPreview = facing === "user" && settings.mirror;
 
-  // Wave C1 — GPU filter engine. Renders to overlay canvas. Falls back to CSS.
+  // Wave C1/C2 — GPU filter engine + LUT engine. Renders to overlay canvas.
+  const { get: getLut } = useLuts();
+  const activeLut = getLut(settings.lutId);
   const filterEngine = useFilterEngine({
     videoRef, canvasRef: glCanvasRef,
     enabled: settings.useFilterEngine && ready,
     params: filterParams,
     mirror: mirroredPreview,
     split: { enabled: settings.beforeAfter, fraction: settings.beforeAfterFraction },
+    lut: { enabled: !!activeLut, lut: activeLut, intensity: settings.lutIntensity, blend: settings.lutBlend },
+    colorSpace: settings.colorSpace,
+    onFrame: ({ frameMs }) => perfMonitor.push({ frameMs, gpuMs: frameMs, renderMs: frameMs }),
   });
   const useGpuFilter = settings.useFilterEngine && filterEngine.supported && ready;
 
