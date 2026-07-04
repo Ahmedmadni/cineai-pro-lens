@@ -1,9 +1,9 @@
-// Wave C1 — hook that owns the WebGL renderer + RAF loop.
-// Renders the current video frame with the current FilterParams into a canvas
-// positioned above the <video>. Auto-degrades to CSS filters if unsupported.
+// Wave C1/C2 — hook that owns the WebGL renderer + RAF loop.
+// C2 additions: LUT input, colorSpace, exposed perf sampling.
 import { useEffect, useRef, useState } from "react";
 import type { FilterParams } from "./types";
 import { WebGLFilterRenderer } from "./WebGLFilterRenderer";
+import type { Lut, LutBlendMode } from "../lut/types";
 
 type Args = {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -12,16 +12,20 @@ type Args = {
   params: FilterParams;
   mirror: boolean;
   split: { enabled: boolean; fraction: number };
+  lut?: { enabled: boolean; lut: Lut | null; intensity: number; blend: LutBlendMode } | null;
+  colorSpace?: "sRGB" | "DisplayP3" | "Rec709";
+  onFrame?: (stats: { frameMs: number }) => void;
 };
 
-export function useFilterEngine({ videoRef, canvasRef, enabled, params, mirror, split }: Args) {
+export function useFilterEngine({
+  videoRef, canvasRef, enabled, params, mirror, split, lut, colorSpace, onFrame,
+}: Args) {
   const rendererRef = useRef<WebGLFilterRenderer | null>(null);
   const rafRef = useRef<number | null>(null);
   const [supported, setSupported] = useState(true);
 
-  // Keep latest inputs in a ref so RAF loop doesn't re-subscribe every frame.
-  const stateRef = useRef({ params, mirror, split });
-  stateRef.current = { params, mirror, split };
+  const stateRef = useRef({ params, mirror, split, lut, colorSpace, onFrame });
+  stateRef.current = { params, mirror, split, lut, colorSpace, onFrame };
 
   useEffect(() => {
     if (!enabled) return;
@@ -35,7 +39,13 @@ export function useFilterEngine({ videoRef, canvasRef, enabled, params, mirror, 
     const tick = () => {
       const video = videoRef.current;
       const s = stateRef.current;
-      if (video && video.videoWidth) r.render(video, s);
+      if (video && video.videoWidth) {
+        r.render(video, {
+          params: s.params, mirror: s.mirror, split: s.split,
+          lut: s.lut ?? null, colorSpace: s.colorSpace ?? "sRGB",
+        });
+        s.onFrame?.({ frameMs: r.lastFrameMs });
+      }
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
@@ -50,12 +60,15 @@ export function useFilterEngine({ videoRef, canvasRef, enabled, params, mirror, 
 
   return {
     supported,
-    /** Grab the current filtered frame as a JPEG blob. */
     capture: async (): Promise<Blob | null> => {
       const r = rendererRef.current;
       const v = videoRef.current;
       if (!r || !v) return null;
-      r.render(v, stateRef.current);
+      const s = stateRef.current;
+      r.render(v, {
+        params: s.params, mirror: s.mirror, split: s.split,
+        lut: s.lut ?? null, colorSpace: s.colorSpace ?? "sRGB",
+      });
       return r.captureBitmap();
     },
   };

@@ -1,12 +1,13 @@
-import { Film, Sun, Focus, Video, Sparkles, SlidersHorizontal } from "lucide-react";
+import { Film, Sun, Focus, Video, Sparkles, SlidersHorizontal, Layers } from "lucide-react";
 import { motion } from "framer-motion";
 import { useHaptics } from "../../hooks/useHaptics";
 import { springSnap } from "../../motion/presets";
 
-export type ToolKey = "filters" | "light" | "focus" | "video" | "ai" | "pro";
+export type ToolKey = "filters" | "lut" | "light" | "focus" | "video" | "ai" | "pro";
 
 const TOOLS: { id: ToolKey; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "filters", label: "فلاتر",   Icon: Film },
+  { id: "lut",     label: "LUT",     Icon: Layers },
   { id: "light",   label: "إضاءة",   Icon: Sun },
   { id: "focus",   label: "تركيز",   Icon: Focus },
   { id: "video",   label: "فيديو",   Icon: Video },

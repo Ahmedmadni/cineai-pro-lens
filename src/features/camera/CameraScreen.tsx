@@ -60,6 +60,10 @@ import { ModePickerPanel } from "./components/panels/ModePickerPanel";
 import { SettingsSheet } from "./components/sheets/SettingsSheet";
 import { PresetsSheet } from "./components/sheets/PresetsSheet";
 import { GalleryViewer } from "./components/gallery/GalleryViewer";
+import { LutPanel } from "./components/panels/LutPanel";
+import { DiagnosticsPanel } from "./components/overlays/DiagnosticsPanel";
+import { useLuts } from "./engine/lut/useLuts";
+import { perfMonitor } from "./engine/diagnostics/PerfMonitor";
 
 /**
  * CameraScreen — Fullscreen "native camera" shell.
@@ -143,13 +147,18 @@ export function CameraScreen() {
   const docEdges = useDocumentEdges(videoRef, wantDocEdges && ready, 3);
   const mirroredPreview = facing === "user" && settings.mirror;
 
-  // Wave C1 — GPU filter engine. Renders to overlay canvas. Falls back to CSS.
+  // Wave C1/C2 — GPU filter engine + LUT engine. Renders to overlay canvas.
+  const { get: getLut } = useLuts();
+  const activeLut = getLut(settings.lutId);
   const filterEngine = useFilterEngine({
     videoRef, canvasRef: glCanvasRef,
     enabled: settings.useFilterEngine && ready,
     params: filterParams,
     mirror: mirroredPreview,
     split: { enabled: settings.beforeAfter, fraction: settings.beforeAfterFraction },
+    lut: { enabled: !!activeLut, lut: activeLut, intensity: settings.lutIntensity, blend: settings.lutBlend },
+    colorSpace: settings.colorSpace,
+    onFrame: ({ frameMs }) => perfMonitor.push({ frameMs, gpuMs: frameMs, renderMs: frameMs }),
   });
   const useGpuFilter = settings.useFilterEngine && filterEngine.supported && ready;
 
@@ -285,6 +294,18 @@ export function CameraScreen() {
   );
 
   useEffect(() => attachTapHandlers(previewRef.current), [attachTapHandlers]);
+
+  // Wave C2 — Ctrl+Shift+D toggles the hidden developer diagnostics panel.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === "D" || e.key === "d")) {
+        e.preventDefault();
+        update("showDiagnostics", !settings.showDiagnostics);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settings.showDiagnostics, update]);
 
   return (
     <div
@@ -555,6 +576,32 @@ export function CameraScreen() {
           onClose={() => setActiveTool(null)}
         />
       )}
+      {activeTool === "lut" && (
+        <LutPanel
+          orientation={orientation}
+          activeId={settings.lutId}
+          intensity={settings.lutIntensity}
+          blend={settings.lutBlend}
+          favorites={settings.lutFavorites}
+          recents={settings.lutRecents}
+          onSelect={(id) => {
+            update("lutId", id);
+            if (id) {
+              const next = [id, ...settings.lutRecents.filter((x) => x !== id)].slice(0, 8);
+              update("lutRecents", next);
+            }
+          }}
+          onIntensity={(v) => update("lutIntensity", v)}
+          onBlend={(b) => update("lutBlend", b)}
+          onToggleFavorite={(id) => {
+            const next = settings.lutFavorites.includes(id)
+              ? settings.lutFavorites.filter((x) => x !== id)
+              : [id, ...settings.lutFavorites];
+            update("lutFavorites", next);
+          }}
+          onClose={() => setActiveTool(null)}
+        />
+      )}
       {activeTool === "light" && (
         <LightPanel
           orientation={orientation}
@@ -613,6 +660,11 @@ export function CameraScreen() {
           onDelete={removeCapture} onDownload={downloadCapture}
         />
       )}
+
+      <DiagnosticsPanel
+        active={settings.showDiagnostics}
+        onClose={() => update("showDiagnostics", false)}
+      />
 
       <style>{`
         @keyframes fadeOut { from { opacity: 1 } to { opacity: 0 } }
