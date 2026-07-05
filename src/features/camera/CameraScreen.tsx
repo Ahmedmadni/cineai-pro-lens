@@ -127,6 +127,8 @@ export function CameraScreen() {
     mirror: settings.mirror, facing, mode: settings.mode, onCapture,
   });
 
+  const computational = useComputationalCapture({ videoRef, onCapture });
+
   const { recording, paused, elapsed, start: startRec, stop: stopRec, pause: pauseRec, resume: resumeRec } = useRecorder({
     streamRef, bitrate: settings.bitrate, filterName: filterDef.name, mode: settings.mode,
     speed: modeDef.defaults?.speed, onCapture,
