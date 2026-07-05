@@ -10,7 +10,22 @@ export type AIModuleId =
   | "reflection-removal"
   | "object-removal"
   | "color-matching"
-  | "scene-enhance";
+  | "scene-enhance"
+  // Milestone 3 — future computational modules (plug-in stubs).
+  | "deblur"
+  | "sharpen-ai"
+  | "wb-ai"
+  | "skin-tone"
+  | "sky-replace"
+  | "relight"
+  | "bg-replace"
+  | "generative-fill"
+  | "video-stabilize"
+  | "frame-interpolation"
+  | "segment-portrait"
+  | "hair-refine"
+  | "depth-estimate"
+  | "bokeh-simulate";
 
 export type AIRunInput = {
   bitmap: ImageBitmap | HTMLCanvasElement | HTMLVideoElement;
