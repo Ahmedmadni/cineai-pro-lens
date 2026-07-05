@@ -631,6 +631,10 @@ export function CameraScreen() {
         <AIPanel
           orientation={orientation} settings={settings} update={update}
           onApplyFilter={(id) => update("filterId", id)}
+          computationalBusy={computational.busy}
+          computationalProgress={computational.progress}
+          onComputational={(m: ComputationalMode) => { void computational.run(m); }}
+          onCancelComputational={computational.cancel}
           onClose={() => setActiveTool(null)}
         />
       )}
