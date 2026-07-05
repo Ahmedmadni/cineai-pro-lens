@@ -33,3 +33,6 @@ export type { ImageFormat, VideoFormat, EncodeOptions } from "./export/encoders"
 export { perfMonitor } from "./diagnostics/PerfMonitor";
 export type { PerfSnapshot } from "./diagnostics/PerfMonitor";
 export { usePerfMonitor } from "./diagnostics/usePerfMonitor";
+
+// Milestone 3 — Computational photography engine.
+export * from "./computational";
