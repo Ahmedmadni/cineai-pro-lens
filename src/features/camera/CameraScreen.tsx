@@ -20,6 +20,7 @@ import { TIMER_OPTIONS } from "./constants/specs";
 import { getParamsFor } from "./engine/filters/presets";
 import { useFilterEngine } from "./engine/filters/useFilterEngine";
 import { useCameraGestures } from "./hooks/useCameraGestures";
+import { useComputationalCapture, type ComputationalMode } from "./hooks/useComputationalCapture";
 import { useHaptics } from "./hooks/useHaptics";
 import { BeforeAfterSplit } from "./components/overlays/BeforeAfterSplit";
 
