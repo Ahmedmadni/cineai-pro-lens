@@ -1,0 +1,97 @@
+// Milestone 3 — React hook that orchestrates a computational capture.
+// Handles burst capture, fusion, cancellation, progress, and quality scoring
+// without leaking any of the underlying engine details into UI code.
+import { useCallback, useRef, useState } from "react";
+import {
+  captureBurst, releaseBurst, fuse, scoreCapture,
+} from "../engine/computational";
+import type { FusionMode, FusionResult } from "../engine/computational/types";
+import type { Capture } from "../types";
+
+export type ComputationalMode = FusionMode;
+
+type Progress = { p: number; label: string } | null;
+
+type Args = {
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  onCapture: (c: Capture) => void;
+};
+
+const FRAME_PLANS: Record<ComputationalMode, { count: number; ev?: number[]; interval?: number }> = {
+  "smart-hdr":       { count: 3, ev: [-1.5, 0, 1.5], interval: 60 },
+  "detail-recovery": { count: 5, ev: [-1, -0.5, 0, 0.5, 1], interval: 55 },
+  "night":           { count: 8, interval: 90 },
+  "super-res":       { count: 6, interval: 45 },
+  "motion-freeze":   { count: 8, interval: 30 },
+};
+
+export function useComputationalCapture({ videoRef, onCapture }: Args) {
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<Progress>(null);
+  const [lastResult, setLastResult] = useState<FusionResult | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const cancel = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
+
+  const run = useCallback(async (mode: ComputationalMode, strength = 0.6) => {
+    const video = videoRef.current;
+    if (!video?.videoWidth || busy) return null;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setBusy(true);
+    setProgress({ p: 0, label: "capture" });
+
+    try {
+      const plan = FRAME_PLANS[mode];
+      const burst = await captureBurst(video, {
+        count: plan.count,
+        intervalMs: plan.interval,
+        evCurve: plan.ev,
+        signal: ctrl.signal,
+        onProgress: (i, n) => setProgress({ p: 0.05 + 0.35 * (i / n), label: "capture" }),
+      });
+
+      const result = await fuse(burst, {
+        mode,
+        strength,
+        deghost: true,
+        sharpen: true,
+        signal: ctrl.signal,
+        onProgress: (p, label) => setProgress({ p: 0.4 + 0.55 * p, label }),
+      });
+
+      // Quality scoring for the fused output.
+      const ctx = result.canvas.getContext("2d")!;
+      const q = scoreCapture(ctx.getImageData(0, 0, result.canvas.width, result.canvas.height));
+      result.metadata.quality = q;
+
+      const cap: Capture = {
+        id: crypto.randomUUID(),
+        type: "photo",
+        url: URL.createObjectURL(result.blob),
+        blob: result.blob,
+        filter: `Computational: ${mode}`,
+        mode: mode === "night" ? "night" : mode === "smart-hdr" || mode === "detail-recovery" ? "hdr" : "photo",
+        createdAt: Date.now(),
+        width: result.canvas.width,
+        height: result.canvas.height,
+      };
+      onCapture(cap);
+      setLastResult(result);
+      releaseBurst(burst);
+      setProgress({ p: 1, label: "done" });
+      return result;
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") console.error("[computational]", e);
+      return null;
+    } finally {
+      setBusy(false);
+      abortRef.current = null;
+      setTimeout(() => setProgress(null), 400);
+    }
+  }, [videoRef, busy, onCapture]);
+
+  return { run, cancel, busy, progress, lastResult };
+}

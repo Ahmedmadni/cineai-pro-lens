@@ -20,6 +20,7 @@ import { TIMER_OPTIONS } from "./constants/specs";
 import { getParamsFor } from "./engine/filters/presets";
 import { useFilterEngine } from "./engine/filters/useFilterEngine";
 import { useCameraGestures } from "./hooks/useCameraGestures";
+import { useComputationalCapture, type ComputationalMode } from "./hooks/useComputationalCapture";
 import { useHaptics } from "./hooks/useHaptics";
 import { BeforeAfterSplit } from "./components/overlays/BeforeAfterSplit";
 
@@ -126,6 +127,8 @@ export function CameraScreen() {
     videoRef, filterCss, filterName: filterDef.name,
     mirror: settings.mirror, facing, mode: settings.mode, onCapture,
   });
+
+  const computational = useComputationalCapture({ videoRef, onCapture });
 
   const { recording, paused, elapsed, start: startRec, stop: stopRec, pause: pauseRec, resume: resumeRec } = useRecorder({
     streamRef, bitrate: settings.bitrate, filterName: filterDef.name, mode: settings.mode,
@@ -628,6 +631,10 @@ export function CameraScreen() {
         <AIPanel
           orientation={orientation} settings={settings} update={update}
           onApplyFilter={(id) => update("filterId", id)}
+          computationalBusy={computational.busy}
+          computationalProgress={computational.progress}
+          onComputational={(m: ComputationalMode) => { void computational.run(m); }}
+          onCancelComputational={computational.cancel}
           onClose={() => setActiveTool(null)}
         />
       )}
