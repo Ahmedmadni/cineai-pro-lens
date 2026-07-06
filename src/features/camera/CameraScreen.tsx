@@ -631,7 +631,11 @@ export function CameraScreen() {
         />
       )}
       {activeTool === "video" && (
-        <VideoPanel orientation={orientation} settings={settings} update={update} onClose={() => setActiveTool(null)} />
+        <VideoStudioPanel
+          orientation={orientation}
+          onPresetApplied={(fps, bitrate) => { update("fps", fps); update("bitrate", bitrate); }}
+          onClose={() => setActiveTool(null)}
+        />
       )}
       {activeTool === "ai" && (
         <AIPanel
