@@ -1,0 +1,21 @@
+// Milestone 4 — Video engine facade.
+export * from "./types";
+export { RECORDING_PRESETS, RECORDING_PRESET_LIST } from "./presets";
+export { STABILIZATION_MODES, stabilizationConstraints } from "./stabilization";
+export type { StabilizationSpec } from "./stabilization";
+export { VideoPipeline, getVideoPipeline, DEFAULT_STAGES } from "./VideoPipeline";
+export type { VideoPipelineState } from "./VideoPipeline";
+export { useVideoPipeline } from "./useVideoPipeline";
+export { VideoMetadataStore, emptyVideoMetadata, VIDEO_PROCESSING_VERSION } from "./metadata";
+export { enqueueExport, generateThumbnail, DEFAULT_EXPORT } from "./exportCenter";
+export type { ExportSettings, ExportRequest } from "./exportCenter";
+export { generateProxy, getProxy, getOriginal, registerOriginal, hasProxy, DEFAULT_PROXY } from "./proxy";
+export type { ProxySpec } from "./proxy";
+export { ProjectWorkspace } from "./projectWorkspace";
+export type { Project, ProjectMediaRef, ProjectEdit, ProjectExport } from "./projectWorkspace";
+export * from "./timeline";
+export { NEUTRAL_GRADE, mergeGradeIntoParams } from "./colorGrade";
+export type { ColorGrade } from "./colorGrade";
+export { AudioEngine, detectMic } from "./audio/AudioEngine";
+export type { AudioEngineOptions, AudioMeterFrame, MicInfo } from "./audio/AudioEngine";
+export { useAudioEngine } from "./audio/useAudioEngine";
