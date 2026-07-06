@@ -45,15 +45,21 @@ import { CompositionOverlay } from "./components/overlays/CompositionOverlays";
 
 import { ContextualHUD } from "./components/hud/ContextualHUD";
 import { RecordingHUD } from "./components/hud/RecordingHUD";
+import { CinematicHUD } from "./components/hud/CinematicHUD";
 import { SceneAssistantToast } from "./components/hud/SceneAssistant";
 import { useStorageBattery } from "./hooks/useStorageBattery";
 import { useSceneAssistant } from "./hooks/useSceneAssistant";
+import { useWakeLock } from "./hooks/useWakeLock";
+import { useMediaSession } from "./hooks/useMediaSession";
+import { useVideoPipeline } from "./engine/video/useVideoPipeline";
+import { useAudioEngine } from "./engine/video/audio/useAudioEngine";
+import { VideoStudioPanel } from "./components/panels/VideoStudioPanel";
 
 
 import { FiltersPanel } from "./components/panels/FiltersPanel";
 import { LightPanel } from "./components/panels/LightPanel";
 import { FocusPanel } from "./components/panels/FocusPanel";
-import { VideoPanel } from "./components/panels/VideoPanel";
+// VideoPanel replaced by VideoStudioPanel (Milestone 4).
 import { AIPanel } from "./components/panels/AIPanel";
 import { ProPanel } from "./components/panels/ProPanel";
 import { ModePickerPanel } from "./components/panels/ModePickerPanel";
@@ -136,6 +142,17 @@ export function CameraScreen() {
   });
 
   const audioLevel = useAudioMeter(streamRef.current, settings.audioMonitor && isVideo);
+
+  // Milestone 4 — Video pipeline, pro audio engine, wake lock, media session.
+  const videoPipeline = useVideoPipeline();
+  const audioEngine = useAudioEngine(streamRef.current, isVideo && settings.micOn && ready);
+  useWakeLock(recording);
+  useMediaSession({
+    recording, paused,
+    onPauseToggle: () => (paused ? resumeRec() : pauseRec()),
+    onStop: () => stopRec(),
+  });
+  useEffect(() => { videoPipeline.setLut(settings.lutId); }, [settings.lutId, videoPipeline]);
   // Histogram analysis only runs when user actually requested a visible aid that needs it.
   const histogramAnalysisActive = ready && (settings.showHistogram || settings.autoMode);
   const histogram = useHistogram(videoRef, histogramAnalysisActive);
@@ -485,7 +502,23 @@ export function CameraScreen() {
       >
         <div className="pointer-events-auto">
           {/* Recording HUD replaces the contextual HUD while capturing video */}
-          {recording ? (
+          {recording && isVideo ? (
+            <div className={`mb-2 flex ${isLandscape ? "justify-start pl-2" : "justify-center"}`}>
+              <CinematicHUD
+                elapsed={elapsed} paused={paused}
+                fps={effectiveFps} bitrate={settings.bitrate}
+                codec="vp9" resolution={settings.resolution}
+                meter={audioEngine.meter}
+                storageGB={storage.storageGB} batteryPct={storage.batteryPct}
+                charging={storage.charging} thermal={storage.thermal}
+                lutName={activeLut?.name ?? null}
+                colorProfile={videoPipeline.state.colorProfile}
+                stabilization={videoPipeline.state.stabilization}
+                micLabel={audioEngine.mic.label}
+                micKind={audioEngine.mic.kind}
+              />
+            </div>
+          ) : recording ? (
             <div className={`mb-2 flex ${isLandscape ? "justify-start pl-2" : "justify-center"}`}>
               <RecordingHUD
                 elapsed={elapsed} paused={paused}
@@ -625,7 +658,11 @@ export function CameraScreen() {
         />
       )}
       {activeTool === "video" && (
-        <VideoPanel orientation={orientation} settings={settings} update={update} onClose={() => setActiveTool(null)} />
+        <VideoStudioPanel
+          orientation={orientation}
+          onPresetApplied={(fps, bitrate) => { update("fps", fps); update("bitrate", bitrate); }}
+          onClose={() => setActiveTool(null)}
+        />
       )}
       {activeTool === "ai" && (
         <AIPanel
