@@ -59,7 +59,7 @@ import { VideoStudioPanel } from "./components/panels/VideoStudioPanel";
 import { FiltersPanel } from "./components/panels/FiltersPanel";
 import { LightPanel } from "./components/panels/LightPanel";
 import { FocusPanel } from "./components/panels/FocusPanel";
-import { VideoPanel } from "./components/panels/VideoPanel";
+// VideoPanel replaced by VideoStudioPanel (Milestone 4).
 import { AIPanel } from "./components/panels/AIPanel";
 import { ProPanel } from "./components/panels/ProPanel";
 import { ModePickerPanel } from "./components/panels/ModePickerPanel";
