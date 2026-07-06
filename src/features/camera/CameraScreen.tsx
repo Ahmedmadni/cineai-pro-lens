@@ -142,6 +142,17 @@ export function CameraScreen() {
   });
 
   const audioLevel = useAudioMeter(streamRef.current, settings.audioMonitor && isVideo);
+
+  // Milestone 4 — Video pipeline, pro audio engine, wake lock, media session.
+  const videoPipeline = useVideoPipeline();
+  const audioEngine = useAudioEngine(streamRef.current, isVideo && settings.micOn && ready);
+  useWakeLock(recording);
+  useMediaSession({
+    recording, paused,
+    onPauseToggle: () => (paused ? resumeRec() : pauseRec()),
+    onStop: () => stopRec(),
+  });
+  useEffect(() => { videoPipeline.setLut(settings.lutId); }, [settings.lutId, videoPipeline]);
   // Histogram analysis only runs when user actually requested a visible aid that needs it.
   const histogramAnalysisActive = ready && (settings.showHistogram || settings.autoMode);
   const histogram = useHistogram(videoRef, histogramAnalysisActive);
