@@ -5,7 +5,7 @@ import { getVideoPipeline, type VideoPipelineState } from "./VideoPipeline";
 export function useVideoPipeline() {
   const pipe = getVideoPipeline();
   const [state, setState] = useState<VideoPipelineState>(pipe.get());
-  useEffect(() => pipe.subscribe(setState), [pipe]);
+  useEffect(() => { const unsub = pipe.subscribe(setState); return () => { unsub(); }; }, [pipe]);
   return {
     state,
     applyPreset: pipe.applyPreset.bind(pipe),
