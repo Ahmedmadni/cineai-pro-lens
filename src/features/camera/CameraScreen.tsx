@@ -502,7 +502,23 @@ export function CameraScreen() {
       >
         <div className="pointer-events-auto">
           {/* Recording HUD replaces the contextual HUD while capturing video */}
-          {recording ? (
+          {recording && isVideo ? (
+            <div className={`mb-2 flex ${isLandscape ? "justify-start pl-2" : "justify-center"}`}>
+              <CinematicHUD
+                elapsed={elapsed} paused={paused}
+                fps={effectiveFps} bitrate={settings.bitrate}
+                codec="vp9" resolution={settings.resolution}
+                meter={audioEngine.meter}
+                storageGB={storage.storageGB} batteryPct={storage.batteryPct}
+                charging={storage.charging} thermal={storage.thermal}
+                lutName={activeLut?.name ?? null}
+                colorProfile={videoPipeline.state.colorProfile}
+                stabilization={videoPipeline.state.stabilization}
+                micLabel={audioEngine.mic.label}
+                micKind={audioEngine.mic.kind}
+              />
+            </div>
+          ) : recording ? (
             <div className={`mb-2 flex ${isLandscape ? "justify-start pl-2" : "justify-center"}`}>
               <RecordingHUD
                 elapsed={elapsed} paused={paused}
