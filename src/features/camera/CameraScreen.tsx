@@ -45,9 +45,15 @@ import { CompositionOverlay } from "./components/overlays/CompositionOverlays";
 
 import { ContextualHUD } from "./components/hud/ContextualHUD";
 import { RecordingHUD } from "./components/hud/RecordingHUD";
+import { CinematicHUD } from "./components/hud/CinematicHUD";
 import { SceneAssistantToast } from "./components/hud/SceneAssistant";
 import { useStorageBattery } from "./hooks/useStorageBattery";
 import { useSceneAssistant } from "./hooks/useSceneAssistant";
+import { useWakeLock } from "./hooks/useWakeLock";
+import { useMediaSession } from "./hooks/useMediaSession";
+import { useVideoPipeline } from "./engine/video/useVideoPipeline";
+import { useAudioEngine } from "./engine/video/audio/useAudioEngine";
+import { VideoStudioPanel } from "./components/panels/VideoStudioPanel";
 
 
 import { FiltersPanel } from "./components/panels/FiltersPanel";
