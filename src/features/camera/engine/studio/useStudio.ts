@@ -8,7 +8,7 @@ import type { StudioResult, StudioTaskInput } from "./types";
 
 export function useStudio() {
   const [jobs, setJobs] = useState<Job[]>([]);
-  useEffect(() => getCaptureQueue().subscribe(setJobs), []);
+  useEffect(() => { const un = getCaptureQueue().subscribe(setJobs); return () => { un(); }; }, []);
 
   const dispatch = useCallback((task: StudioTaskInput, priority?: number): StudioJobHandle => {
     return enqueueStudioTask(task, priority);

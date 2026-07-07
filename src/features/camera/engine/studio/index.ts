@@ -11,4 +11,4 @@ export type { Template, TemplateKind } from "./templates";
 export { AssetLibrary } from "./assetLibrary";
 export type { Asset, AssetKind } from "./assetLibrary";
 export { buildReelPlan, reelTask } from "./reelGenerator";
-export type { ReelPlan, ReelPlatform, ReelSegment } from "./reelGenerator";
+export type { ReelPlan, ReelSegment } from "./reelGenerator";
