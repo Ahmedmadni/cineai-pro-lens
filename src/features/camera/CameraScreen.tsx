@@ -68,6 +68,7 @@ import { SettingsSheet } from "./components/sheets/SettingsSheet";
 import { PresetsSheet } from "./components/sheets/PresetsSheet";
 import { GalleryViewer } from "./components/gallery/GalleryViewer";
 import { LutPanel } from "./components/panels/LutPanel";
+import { StudioPanel } from "./components/panels/StudioPanel";
 import { DiagnosticsPanel } from "./components/overlays/DiagnosticsPanel";
 import { useLuts } from "./engine/lut/useLuts";
 import { perfMonitor } from "./engine/diagnostics/PerfMonitor";
@@ -672,6 +673,13 @@ export function CameraScreen() {
           computationalProgress={computational.progress}
           onComputational={(m: ComputationalMode) => { void computational.run(m); }}
           onCancelComputational={computational.cancel}
+          onClose={() => setActiveTool(null)}
+        />
+      )}
+      {activeTool === "studio" && (
+        <StudioPanel
+          orientation={orientation}
+          defaultTarget={captures[0] ? { id: captures[0].id, kind: captures[0].type, url: captures[0].url, blob: captures[0].blob } : null}
           onClose={() => setActiveTool(null)}
         />
       )}

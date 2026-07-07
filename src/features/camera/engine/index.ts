@@ -36,3 +36,6 @@ export { usePerfMonitor } from "./diagnostics/usePerfMonitor";
 
 // Milestone 3 — Computational photography engine.
 export * from "./computational";
+
+// Milestone 5 — AI Creative Studio.
+export * from "./studio";
