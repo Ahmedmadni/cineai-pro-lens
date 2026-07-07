@@ -7,10 +7,11 @@ import { Sparkles, Wand2, Film, Palette, Megaphone, Layers, Bot, BookMarked, Box
 import { FloatingPanel, PanelSection } from "../shell/FloatingPanel";
 import { useStudio } from "../../engine/studio/useStudio";
 import { studioRegistry } from "../../engine/studio/registry";
-import { promptToTasks } from "../../engine/studio/promptWorkspace";
+import { toTasks as promptToTasks } from "../../engine/studio/promptWorkspace";
 import { Templates, type Template, type TemplateKind } from "../../engine/studio/templates";
 import { AssetLibrary, type AssetKind } from "../../engine/studio/assetLibrary";
-import { buildReelPlan, reelTask, type ReelPlatform } from "../../engine/studio/reelGenerator";
+import { buildReelPlan, reelTask } from "../../engine/studio/reelGenerator";
+import type { ReelPlatform } from "../../engine/studio/types";
 import type { StudioDomain, StudioTarget } from "../../engine/studio/types";
 
 type Tab = "photo" | "video" | "grade" | "creator" | "reel" | "batch" | "prompt" | "templates" | "assets" | "queue";
