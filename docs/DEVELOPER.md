@@ -1,0 +1,113 @@
+# CineAI Camera Pro — Developer Documentation
+
+Milestone 6 established the enterprise platform layer. This document is the
+canonical entry point for engineers extending the app.
+
+## Architecture
+
+```text
+src/features/
+  camera/          UI shell, hooks, panels
+  camera/engine/
+    pipeline/      Modular capture pipeline (stages)
+    filters/       GPU/WebGL filter engine
+    lut/           .cube / .3dl LUT engine
+    color/         Color spaces + tone mapping
+    computational/ Burst / HDR / Night / Super-res / Motion-freeze
+    ai/            AI module registry (plugin surface)
+    video/         Video pipeline, audio DSP, timeline, exports, projects
+    studio/        AI Creative Studio orchestrator + modules
+    export/        Capture queue + encoders
+    metadata/      Sidecar metadata store
+    diagnostics/   Performance monitor
+  platform/        Milestone 6 platform layer:
+                   logger, featureFlags, errors, settingsRegistry,
+                   telemetry, i18n, AppErrorBoundary, DeveloperDashboard
+```
+
+## Platform APIs
+
+### Logging (`@/features/platform`)
+
+```ts
+import { logger } from "@/features/platform";
+logger.info("camera", "stream acquired", { deviceId });
+const log = logger.scoped("video");
+log.warn("dropped frame", { pts });
+```
+
+Levels: `debug` `info` `warn` `error` `silent`. Production default: `warn`.
+
+### Feature Flags
+
+```ts
+import { featureFlags, isFlagEnabled } from "@/features/platform";
+if (isFlagEnabled("ai.experimental")) { /* … */ }
+featureFlags.set("devtools.dashboard", true);
+```
+
+Persisted to localStorage. Override at runtime via `?ff=key1,key2`.
+
+### Errors & Retry
+
+```ts
+import { AppError, withRetry, friendlyMessage } from "@/features/platform";
+await withRetry(() => enqueueExport(req), { attempts: 3, channel: "export" });
+throw new AppError("camera_permission", "getUserMedia denied");
+```
+
+`AppErrorBoundary` wraps the router; friendly messages via `friendlyMessage`.
+
+### Settings
+
+Export / import / reset via `settingsRegistry`. Import format:
+```json
+{ "version": 1, "app": "cineai-camera-pro", "exportedAt": "...", "data": {...} }
+```
+
+### i18n
+
+`initI18n()`, `setLocale('ar')`, `t('errors', 'generic')`. RTL/LTR direction
+is applied to `<html dir>` automatically.
+
+### Telemetry
+
+`incr('capture.count')`, `observe('pipeline.ms', ms)`. Consumed by the
+Developer Dashboard (Ctrl+Shift+K).
+
+## Plugin SDK (AI Registry)
+
+An AI module implements `AIModule`:
+
+```ts
+{ id, label, description, ready, cost: "cheap" | "medium" | "heavy", run }
+```
+
+Register via `aiRegistry.register(mod)`. Modules are gated by
+`ai.modules` / `ai.experimental` feature flags.
+
+## Extension Points
+
+- Pipeline stage: implement `Stage` in `engine/pipeline/types.ts`, insert
+  via `PipelineManager`.
+- Filter: add a `FilterPreset` in `engine/filters/presets.ts`.
+- LUT: drop `.cube` / `.3dl` into `LutStore` at runtime.
+- Studio op: implement `StudioModule` + register in `engine/studio/registry.ts`.
+
+## Release Channels
+
+`import.meta.env.MODE`: `development`, `staging`, `production`.
+Feature-flag defaults gate dev-only surfaces (dashboard, diagnostics).
+
+## Testing
+
+- Unit: colocate `*.test.ts` next to the module.
+- Pipeline benchmarks: use `PerfMonitor` snapshots in tests.
+- PWA: install and offline via the dev tools dashboard.
+
+## Security
+
+- Camera / mic access requested only inside user-gesture handlers.
+- Plugins run in the main thread today but MUST be feature-flagged
+  (`plugins.enabled`) and must not have access to secrets.
+- Storage is scoped to `localStorage` and IndexedDB under `cineai:*` keys.
