@@ -7,10 +7,11 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { AppErrorBoundary } from "../features/platform/AppErrorBoundary";
 
 function NotFoundComponent() {
   return (
@@ -127,10 +128,41 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const { installGlobalErrorHandlers, initI18n, featureFlags, logger } =
+        await import("@/features/platform");
+      if (cancelled) return;
+      installGlobalErrorHandlers();
+      initI18n(featureFlags.is("i18n.autoDetect"));
+      logger.info("app", "platform initialized");
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <AppErrorBoundary>
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        <Outlet />
+        <DevDashboardLazy />
+      </AppErrorBoundary>
     </QueryClientProvider>
   );
+}
+
+function DevDashboardLazy() {
+  const [Comp, setComp] = useState<React.ComponentType | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const { featureFlags } = await import("@/features/platform");
+      if (!featureFlags.is("devtools.dashboard")) return;
+      const mod = await import("@/features/platform/DeveloperDashboard");
+      if (!cancelled) setComp(() => mod.DeveloperDashboard);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  return Comp ? <Comp /> : null;
 }
