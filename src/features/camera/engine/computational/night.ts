@@ -4,6 +4,8 @@
 import { alignBurst, canvasToBlob, meanFuse, newCanvas } from "./fusion";
 import { denoise } from "./denoise";
 import { sharpen } from "./sharpen";
+import { applyImageScience } from "../imageScience";
+import { analyzeScene } from "./sceneClassifier";
 import type { Burst, FusionOptions, FusionResult } from "./types";
 
 /** Simple local contrast (CLAHE-ish): boost luma minus wide blur. */
