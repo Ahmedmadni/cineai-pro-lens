@@ -21,7 +21,7 @@ import { protectSkin } from "./skinProtect";
 import { toneMap } from "./toneMap";
 import type { IsOptions, IsPhase, IsReport } from "./types";
 
-const log = logger.channel("image-science");
+const log = logger.scoped("ai");
 
 export * from "./types";
 export { exposureFusion } from "./exposureFusion";
