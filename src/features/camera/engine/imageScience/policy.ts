@@ -75,7 +75,9 @@ const PRESETS: Partial<Record<SceneTag, Partial<ScenePolicy> & { tone?: Partial<
   },
 };
 
-function merge(a: ScenePolicy, b: Partial<ScenePolicy> & { tone?: Partial<ToneOptions> }): ScenePolicy {
+type PolicyPatch = Partial<Omit<ScenePolicy, "tone">> & { tone?: Partial<ToneOptions> };
+
+function merge(a: ScenePolicy, b: PolicyPatch): ScenePolicy {
   return {
     ...a, ...b,
     tone: { ...a.tone, ...(b.tone ?? {}) },
