@@ -4,6 +4,7 @@
 import { alignBurst, canvasToBlob, newCanvas } from "./fusion";
 import { sharpen } from "./sharpen";
 import { denoise } from "./denoise";
+import { applyImageScience } from "../imageScience";
 import type { Burst, FusionOptions, FusionResult } from "./types";
 
 export async function fuseSuperRes(
@@ -51,6 +52,16 @@ export async function fuseSuperRes(
   s = performance.now();
   img = sharpen(img, 0.75);
   stages.sharpen = performance.now() - s;
+
+  // Image Science Engine — phases 3..10.
+  s = performance.now();
+  const science = applyImageScience(img, {
+    strength: opts.strength ?? 0.7,
+    onProgress: (p) => opts.onProgress?.(0.9 + 0.09 * p, "science"),
+    signal: opts.signal,
+  });
+  img = science.image;
+  stages.science = performance.now() - s;
 
   ctx.putImageData(img, 0, 0);
   const blob = await canvasToBlob(canvas);
