@@ -1,9 +1,10 @@
 // Milestone 3 — HDR fusion.
-// Given a burst captured with bracketed EV values, weight each pixel by how
-// well-exposed it is (Debevec-style Gaussian weight around mid-grey).
+// Now delegates tone-mapping, highlight/shadow recovery, skin protection,
+// scene-aware grading and filmic finishing to the Image Science Engine v2.0.
 import { alignBurst, canvasToBlob, meanFuse, newCanvas } from "./fusion";
 import { denoise } from "./denoise";
-import { sharpen } from "./sharpen";
+import { applyImageScience } from "../imageScience";
+import { analyzeScene } from "./sceneClassifier";
 import type { Burst, FusionOptions, FusionResult } from "./types";
 
 const wellExposedness = (l: number) => {
@@ -22,22 +23,28 @@ export async function fuseHdr(burst: Burst, opts: FusionOptions = { mode: "smart
   const maxOffsetPx = Math.max(...offsets.map((o) => Math.hypot(o.dx, o.dy)));
   if (opts.signal?.aborted) throw new DOMException("aborted", "AbortError");
 
-  opts.onProgress?.(0.35, "fuse");
+  opts.onProgress?.(0.3, "fuse");
   s = performance.now();
   let img = meanFuse(burst, offsets, (l) => wellExposedness(l), opts.deghost ? 0.35 : 0);
   stages.fuse = performance.now() - s;
 
-  opts.onProgress?.(0.7, "denoise");
+  opts.onProgress?.(0.55, "denoise");
   s = performance.now();
-  img = denoise(img, (opts.strength ?? 0.5) * 0.7);
+  img = denoise(img, (opts.strength ?? 0.5) * 0.5);
   stages.denoise = performance.now() - s;
 
-  if (opts.sharpen ?? true) {
-    opts.onProgress?.(0.85, "sharpen");
-    s = performance.now();
-    img = sharpen(img, 0.5);
-    stages.sharpen = performance.now() - s;
-  }
+  // Image Science Engine — phases 3..10.
+  opts.onProgress?.(0.7, "science");
+  s = performance.now();
+  const scene = analyzeScene(img);
+  const science = applyImageScience(img, {
+    strength: opts.strength ?? 0.75,
+    scene,
+    onProgress: (p) => opts.onProgress?.(0.7 + 0.25 * p, "science"),
+    signal: opts.signal,
+  });
+  img = science.image;
+  stages.science = performance.now() - s;
 
   const canvas = newCanvas(img.width, img.height);
   canvas.getContext("2d")!.putImageData(img, 0, 0);
@@ -53,6 +60,7 @@ export async function fuseHdr(burst: Burst, opts: FusionOptions = { mode: "smart
       totalMs: performance.now() - t0,
       stages,
       alignment: { maxOffsetPx, rejected: 0 },
+      aiModules: ["image-science-v2", ...science.report.ranPhases],
     },
   };
 }
