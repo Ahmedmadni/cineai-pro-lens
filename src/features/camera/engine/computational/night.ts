@@ -4,6 +4,8 @@
 import { alignBurst, canvasToBlob, meanFuse, newCanvas } from "./fusion";
 import { denoise } from "./denoise";
 import { sharpen } from "./sharpen";
+import { applyImageScience } from "../imageScience";
+import { analyzeScene } from "./sceneClassifier";
 import type { Burst, FusionOptions, FusionResult } from "./types";
 
 /** Simple local contrast (CLAHE-ish): boost luma minus wide blur. */
@@ -108,6 +110,19 @@ export async function fuseNight(
     stages.sharpen = performance.now() - s;
   }
 
+  // Image Science Engine — phases 3..10 (night-biased via scene report).
+  s = performance.now();
+  const scene = analyzeScene(img);
+  scene.lowLight = true;
+  const science = applyImageScience(img, {
+    strength: Math.min(1, strength + 0.1),
+    scene,
+    onProgress: (p) => opts.onProgress?.(0.9 + 0.09 * p, "science"),
+    signal: opts.signal,
+  });
+  img = science.image;
+  stages.science = performance.now() - s;
+
   const canvas = newCanvas(img.width, img.height);
   canvas.getContext("2d")!.putImageData(img, 0, 0);
   const blob = await canvasToBlob(canvas);
@@ -120,6 +135,7 @@ export async function fuseNight(
       totalMs: performance.now() - t0,
       stages,
       alignment: { maxOffsetPx, rejected: 0 },
+      aiModules: ["image-science-v2", ...science.report.ranPhases],
     },
   };
 }
