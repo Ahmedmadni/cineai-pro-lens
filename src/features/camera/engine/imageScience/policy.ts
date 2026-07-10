@@ -21,7 +21,7 @@ const BASE: ScenePolicy = {
   curve: "natural",
 };
 
-const PRESETS: Partial<Record<SceneTag, Partial<ScenePolicy> & { tone?: Partial<ToneOptions> }>> = {
+const PRESETS: Partial<Record<SceneTag, Partial<Omit<ScenePolicy, "tone">> & { tone?: Partial<ToneOptions> }>> = {
   portrait: {
     label: "portrait",
     tone: { highlight: 0.7, shadow: 0.55, micro: 0.15, midClip: 0.25 },
