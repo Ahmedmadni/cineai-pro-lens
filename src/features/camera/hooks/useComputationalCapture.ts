@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import {
   captureBurst, releaseBurst, fuse, scoreCapture,
 } from "../engine/computational";
+import { recommendNightFrameCount } from "../engine/imageScience/night";
 import type { FusionMode, FusionResult } from "../engine/computational/types";
 import type { Capture } from "../types";
 
@@ -45,8 +46,11 @@ export function useComputationalCapture({ videoRef, onCapture }: Args) {
 
     try {
       const plan = FRAME_PLANS[mode];
+      // Adaptive frame count: night mode samples current scene brightness and
+      // captures more frames when it's darker.
+      const count = mode === "night" ? recommendNightFrameCount(video, plan.count) : plan.count;
       const burst = await captureBurst(video, {
-        count: plan.count,
+        count,
         intervalMs: plan.interval,
         evCurve: plan.ev,
         signal: ctrl.signal,
