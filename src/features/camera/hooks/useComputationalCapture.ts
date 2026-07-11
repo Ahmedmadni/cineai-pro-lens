@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import {
   captureBurst, releaseBurst, fuse, scoreCapture,
 } from "../engine/computational";
+import { recommendNightFrameCount } from "../engine/imageScience/night";
 import type { FusionMode, FusionResult } from "../engine/computational/types";
 import type { Capture } from "../types";
 
