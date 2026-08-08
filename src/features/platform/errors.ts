@@ -4,14 +4,26 @@
 import { logger, type LogChannel } from "./logger";
 
 export type AppErrorKind =
-  | "camera_permission" | "camera_hardware" | "pipeline" | "capture"
-  | "export" | "storage_quota" | "network" | "ai" | "plugin" | "unknown";
+  | "camera_permission"
+  | "camera_hardware"
+  | "pipeline"
+  | "capture"
+  | "export"
+  | "storage_quota"
+  | "network"
+  | "ai"
+  | "plugin"
+  | "unknown";
 
 export class AppError extends Error {
   kind: AppErrorKind;
   cause?: unknown;
   context?: Record<string, unknown>;
-  constructor(kind: AppErrorKind, message: string, opts: { cause?: unknown; context?: Record<string, unknown> } = {}) {
+  constructor(
+    kind: AppErrorKind,
+    message: string,
+    opts: { cause?: unknown; context?: Record<string, unknown> } = {},
+  ) {
     super(message);
     this.name = "AppError";
     this.kind = kind;
@@ -22,15 +34,15 @@ export class AppError extends Error {
 
 const FRIENDLY: Record<AppErrorKind, string> = {
   camera_permission: "Camera access is required. Grant permission and try again.",
-  camera_hardware:   "The camera is unavailable. Close other apps using the camera and retry.",
-  pipeline:          "The imaging pipeline failed. Retrying with a safer configuration.",
-  capture:           "Capture failed. Please try again.",
-  export:            "Export failed. We saved your work — try exporting again.",
-  storage_quota:     "Device storage is full. Free space and retry.",
-  network:           "Network error. Check your connection.",
-  ai:                "AI processing failed. Try a lighter mode.",
-  plugin:            "A plugin misbehaved and was isolated.",
-  unknown:           "Something went wrong.",
+  camera_hardware: "The camera is unavailable. Close other apps using the camera and retry.",
+  pipeline: "The imaging pipeline failed. Retrying with a safer configuration.",
+  capture: "Capture failed. Please try again.",
+  export: "Export failed. We saved your work — try exporting again.",
+  storage_quota: "Device storage is full. Free space and retry.",
+  network: "Network error. Check your connection.",
+  ai: "AI processing failed. Try a lighter mode.",
+  plugin: "A plugin misbehaved and was isolated.",
+  unknown: "Something went wrong.",
 };
 
 export function friendlyMessage(err: unknown): string {
@@ -54,8 +66,9 @@ export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions = {}
   let last: unknown;
   for (let i = 0; i < attempts; i++) {
     if (opts.signal?.aborted) throw new AppError("unknown", "Cancelled");
-    try { return await fn(); }
-    catch (err) {
+    try {
+      return await fn();
+    } catch (err) {
       last = err;
       logger.warn(channel, `attempt ${i + 1}/${attempts} failed`, { error: String(err) });
       opts.onAttempt?.(i + 1, err);

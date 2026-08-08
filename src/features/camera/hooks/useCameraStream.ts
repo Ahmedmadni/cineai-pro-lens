@@ -18,8 +18,14 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [caps, setCaps] = useState<DeviceCapabilities>({
-    zoom: null, exposure: null, iso: null, shutter: null,
-    wb: null, focus: null, torch: false, facingModes: [],
+    zoom: null,
+    exposure: null,
+    iso: null,
+    shutter: null,
+    wb: null,
+    focus: null,
+    torch: false,
+    facingModes: [],
   });
 
   const start = useCallback(async () => {
@@ -43,10 +49,13 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
       }
       const track = stream.getVideoTracks()[0];
       const c = (track.getCapabilities?.() ?? {}) as MediaTrackCapabilities & {
-        zoom?: RangeCap; torch?: boolean;
+        zoom?: RangeCap;
+        torch?: boolean;
         exposureCompensation?: RangeCap;
-        iso?: RangeCap; exposureTime?: RangeCap;
-        colorTemperature?: RangeCap; focusDistance?: RangeCap;
+        iso?: RangeCap;
+        exposureTime?: RangeCap;
+        colorTemperature?: RangeCap;
+        focusDistance?: RangeCap;
         facingMode?: string[];
       };
       setCaps({
@@ -67,7 +76,9 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
 
   useEffect(() => {
     start();
-    return () => { streamRef.current?.getTracks().forEach((t) => t.stop()); };
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
   }, [start]);
 
   // Android/Chrome lifecycle: release the sensor when the app leaves the

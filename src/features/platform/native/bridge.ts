@@ -107,7 +107,11 @@ export async function saveMedia(input: SaveMediaInput): Promise<SaveMediaResult>
       });
       return { ok: true, uri: res.uri, via: "mediastore" };
     } catch (e) {
-      return { ok: false, via: "none", error: e instanceof Error ? e.message : "mediastore_failed" };
+      return {
+        ok: false,
+        via: "none",
+        error: e instanceof Error ? e.message : "mediastore_failed",
+      };
     }
   }
 
@@ -137,7 +141,11 @@ export async function saveMedia(input: SaveMediaInput): Promise<SaveMediaResult>
 
 /* ----------------------------------------------------------------- share */
 
-export async function shareMedia(blob: Blob, fileName: string, title = "CineAI Camera Pro"): Promise<boolean> {
+export async function shareMedia(
+  blob: Blob,
+  fileName: string,
+  title = "CineAI Camera Pro",
+): Promise<boolean> {
   if (isNative()) {
     try {
       const saved = await saveMedia({ blob, fileName });
@@ -222,9 +230,9 @@ export async function setKeepAwake(enabled: boolean): Promise<boolean> {
   if (getCapabilities().mediaStore) {
     try {
       const { registerPlugin } = await import("@capacitor/core");
-      const MediaStoreBridge = registerPlugin<{ setKeepAwake(o: { enabled: boolean }): Promise<void> }>(
-        "MediaStoreBridge",
-      );
+      const MediaStoreBridge = registerPlugin<{
+        setKeepAwake(o: { enabled: boolean }): Promise<void>;
+      }>("MediaStoreBridge");
       await MediaStoreBridge.setKeepAwake({ enabled });
       return true;
     } catch {

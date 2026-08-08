@@ -9,10 +9,15 @@ type State = { error: unknown | null };
 export class AppErrorBoundary extends Component<{ children: ReactNode }, State> {
   state: State = { error: null };
 
-  static getDerivedStateFromError(error: unknown): State { return { error }; }
+  static getDerivedStateFromError(error: unknown): State {
+    return { error };
+  }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
-    logger.error("app", "react error boundary", { error: String(error), stack: info.componentStack ?? "" });
+    logger.error("app", "react error boundary", {
+      error: String(error),
+      stack: info.componentStack ?? "",
+    });
     reportLovableError(error, { boundary: "app_error_boundary" });
   }
 

@@ -43,7 +43,9 @@ export function getCapabilities(force = false): NativeCapabilities {
   cached = {
     platform,
     isNative: native,
-    haptics: native ? pluginAvailable("Haptics") : typeof navigator !== "undefined" && "vibrate" in navigator,
+    haptics: native
+      ? pluginAvailable("Haptics")
+      : typeof navigator !== "undefined" && "vibrate" in navigator,
     mediaStore: native && pluginAvailable("MediaStoreBridge"),
     share:
       (native && pluginAvailable("Share")) ||
@@ -52,23 +54,38 @@ export function getCapabilities(force = false): NativeCapabilities {
     backButton: native && pluginAvailable("App"),
     orientationLock:
       (native && pluginAvailable("ScreenOrientation")) ||
-      (typeof screen !== "undefined" && !!(screen.orientation as { lock?: unknown } | undefined)?.lock),
+      (typeof screen !== "undefined" &&
+        !!(screen.orientation as { lock?: unknown } | undefined)?.lock),
     systemBars: native && pluginAvailable("StatusBar"),
-    keepAwake: native ? pluginAvailable("MediaStoreBridge") : typeof navigator !== "undefined" && "wakeLock" in navigator,
+    keepAwake: native
+      ? pluginAvailable("MediaStoreBridge")
+      : typeof navigator !== "undefined" && "wakeLock" in navigator,
   };
   return cached;
 }
 
 /** Human-readable matrix used by the developer dashboard. */
-export function capabilityMatrix(): Array<{ feature: string; supported: boolean; fallback: string }> {
+export function capabilityMatrix(): Array<{
+  feature: string;
+  supported: boolean;
+  fallback: string;
+}> {
   const c = getCapabilities(true);
   return [
-    { feature: "Native haptics", supported: c.haptics && c.isNative, fallback: "navigator.vibrate" },
+    {
+      feature: "Native haptics",
+      supported: c.haptics && c.isNative,
+      fallback: "navigator.vibrate",
+    },
     { feature: "Gallery export (MediaStore)", supported: c.mediaStore, fallback: "Blob download" },
     { feature: "Native share sheet", supported: c.share, fallback: "Web Share / download" },
     { feature: "Native filesystem", supported: c.filesystem, fallback: "OPFS / IndexedDB" },
     { feature: "Hardware back button", supported: c.backButton, fallback: "History popstate" },
-    { feature: "Orientation lock", supported: c.orientationLock, fallback: "CSS orientation handling" },
+    {
+      feature: "Orientation lock",
+      supported: c.orientationLock,
+      fallback: "CSS orientation handling",
+    },
     { feature: "System bar control", supported: c.systemBars, fallback: "Browser chrome" },
     { feature: "Keep screen awake", supported: c.keepAwake, fallback: "Screen Wake Lock API" },
   ];

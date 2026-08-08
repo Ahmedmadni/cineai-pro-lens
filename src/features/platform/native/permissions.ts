@@ -15,12 +15,17 @@ async function queryPermission(name: PermissionName): Promise<PermissionState> {
 }
 
 export async function getPermissionStates(): Promise<Record<PermissionName, PermissionState>> {
-  const [camera, microphone] = await Promise.all([queryPermission("camera"), queryPermission("microphone")]);
+  const [camera, microphone] = await Promise.all([
+    queryPermission("camera"),
+    queryPermission("microphone"),
+  ]);
   return { camera, microphone };
 }
 
 /** Triggers the OS prompt by opening (and immediately closing) a probe stream. */
-export async function requestPermissions(opts: { camera?: boolean; microphone?: boolean } = { camera: true }): Promise<{
+export async function requestPermissions(
+  opts: { camera?: boolean; microphone?: boolean } = { camera: true },
+): Promise<{
   camera: PermissionState;
   microphone: PermissionState;
   error?: string;

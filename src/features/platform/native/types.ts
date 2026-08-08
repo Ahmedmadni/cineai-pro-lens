@@ -54,7 +54,14 @@ export type SaveMediaResult = {
   error?: string;
 };
 
-export type HapticIntensity = "light" | "medium" | "heavy" | "selection" | "success" | "warning" | "error";
+export type HapticIntensity =
+  | "light"
+  | "medium"
+  | "heavy"
+  | "selection"
+  | "success"
+  | "warning"
+  | "error";
 
 export type OrientationLock = "portrait" | "landscape" | "any";
 
