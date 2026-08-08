@@ -23,7 +23,7 @@ import { useCameraGestures } from "./hooks/useCameraGestures";
 import { useComputationalCapture, type ComputationalMode } from "./hooks/useComputationalCapture";
 import { useHaptics } from "./hooks/useHaptics";
 import { BeforeAfterSplit } from "./components/overlays/BeforeAfterSplit";
-import { useAndroidBackButton, useImmersiveChrome } from "@/features/platform/native";
+import { saveMedia, useAndroidBackButton, useImmersiveChrome } from "@/features/platform/native";
 
 
 import { ProTopBar } from "./components/shell/ProTopBar";
