@@ -114,6 +114,12 @@ export function useAppLifecycle(onChange?: (state: AppLifecycleState) => void): 
 export function useImmersiveChrome() {
   useEffect(() => {
     void applyImmersiveChrome();
+    if (typeof document === "undefined") return;
+    const caps = getCapabilities(true);
+    if (caps.platform !== "android" || !caps.isNative) return;
+    const root = document.documentElement;
+    root.classList.add("native-android");
+    return () => root.classList.remove("native-android");
   }, []);
 }
 
