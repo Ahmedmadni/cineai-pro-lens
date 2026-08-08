@@ -9,7 +9,13 @@
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "android:sync": "vite build && cap sync android",
+    "android:copy": "vite build && cap copy android",
+    "android:open": "cap open android",
+    "android:run": "vite build && cap run android",
+    "android:build:debug": "vite build && cap sync android && cd android && ./gradlew assembleDebug",
+    "android:build:release": "vite build && cap sync android && cd android && ./gradlew bundleRelease"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.1",
