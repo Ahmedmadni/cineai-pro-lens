@@ -328,6 +328,23 @@ export function CameraScreen() {
     return () => window.removeEventListener("keydown", onKey);
   }, [settings.showDiagnostics, update]);
 
+  // Android native shell: immersive chrome + hardware back navigation.
+  // Back closes the top-most surface, stops an active recording, and only then
+  // falls through to the OS (which minimises the app instead of exiting).
+  useImmersiveChrome();
+  useAndroidBackButton(() => {
+    if (preview) { setPreview(null); return true; }
+    if (showSettings) { setShowSettings(false); return true; }
+    if (showPresets) { setShowPresets(false); return true; }
+    if (showAllModes) { setShowAllModes(false); return true; }
+    if (activeTool) { setActiveTool(null); return true; }
+    if (qrResult) { setQrResult(null); return true; }
+    if (recording) { stopRec(); return true; }
+    return false;
+  });
+
+
+
   return (
     <div
       className="fixed inset-0 overflow-hidden bg-black text-white"
