@@ -6,10 +6,12 @@ import { featureFlags, type FlagKey } from "./featureFlags";
 import { logger, type LogEntry } from "./logger";
 import { snapshot, type TelemetrySnapshot } from "./telemetry";
 import { exportSettings, importSettings, resetSettings } from "./settingsRegistry";
+import { capabilityMatrix, getCapabilities } from "./native/capabilities";
+import { getCameraProvider } from "./native/camera/CameraProvider";
 
 export function DeveloperDashboard() {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"metrics" | "flags" | "logs" | "settings">("metrics");
+  const [tab, setTab] = useState<"metrics" | "native" | "flags" | "logs" | "settings">("metrics");
   const [tick, setTick] = useState(0);
   const [flags, setFlags] = useState(featureFlags.all());
 
@@ -45,7 +47,7 @@ export function DeveloperDashboard() {
     >
       <header className="flex items-center justify-between border-b border-white/10 px-3 py-2">
         <div className="flex gap-1">
-          {(["metrics","flags","logs","settings"] as const).map((k) => (
+          {(["metrics","native","flags","logs","settings"] as const).map((k) => (
             <button
               key={k}
               onClick={() => setTab(k)}
@@ -69,6 +71,23 @@ export function DeveloperDashboard() {
               {Object.entries(snap.timings).length === 0 ? <Empty/> :
                 Object.entries(snap.timings).map(([k, t]) =>
                   <Row key={k} k={k} v={`${t.avg.toFixed(1)} / ${t.p95.toFixed(1)} ms · n=${t.count}`} />)}
+            </Section>
+          </div>
+        )}
+
+        {tab === "native" && (
+          <div className="space-y-3">
+            <Row k="Platform" v={getCapabilities(true).platform} />
+            <Row k="Native shell" v={getCapabilities().isNative ? "yes" : "no (browser)"} />
+            <Row k="Camera provider" v={getCameraProvider().info.label} />
+            <Section title="Capabilities">
+              {capabilityMatrix().map((c) => (
+                <Row
+                  key={c.feature}
+                  k={c.feature}
+                  v={c.supported ? "native" : `fallback: ${c.fallback}`}
+                />
+              ))}
             </Section>
           </div>
         )}
