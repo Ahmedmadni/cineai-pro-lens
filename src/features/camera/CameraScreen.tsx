@@ -23,6 +23,7 @@ import { useCameraGestures } from "./hooks/useCameraGestures";
 import { useComputationalCapture, type ComputationalMode } from "./hooks/useComputationalCapture";
 import { useHaptics } from "./hooks/useHaptics";
 import { BeforeAfterSplit } from "./components/overlays/BeforeAfterSplit";
+import { saveMedia, useAndroidBackButton, useImmersiveChrome } from "@/features/platform/native";
 
 import { ProTopBar } from "./components/shell/ProTopBar";
 import { ToolDock, type ToolKey } from "./components/shell/ToolDock";
@@ -55,7 +56,6 @@ import { useVideoPipeline } from "./engine/video/useVideoPipeline";
 import { useAudioEngine } from "./engine/video/audio/useAudioEngine";
 import { VideoStudioPanel } from "./components/panels/VideoStudioPanel";
 
-
 import { FiltersPanel } from "./components/panels/FiltersPanel";
 import { LightPanel } from "./components/panels/LightPanel";
 import { FocusPanel } from "./components/panels/FocusPanel";
@@ -83,7 +83,8 @@ import { perfMonitor } from "./engine/diagnostics/PerfMonitor";
  *   stack vertically on the left edge.
  */
 export function CameraScreen() {
-  const { settings, update, reset, presets, savePreset, applyPreset, deletePreset } = useSettingsStore();
+  const { settings, update, reset, presets, savePreset, applyPreset, deletePreset } =
+    useSettingsStore();
   const orientation = useOrientation();
   const isLandscape = orientation === "landscape";
 
@@ -125,21 +126,41 @@ export function CameraScreen() {
   }, [settings.mode, settings.fps]);
 
   const { videoRef, streamRef, error, ready, caps, start, applyConstraints } = useCameraStream({
-    facing, resolution: settings.resolution, fps: effectiveFps, audio: isVideo && settings.micOn,
+    facing,
+    resolution: settings.resolution,
+    fps: effectiveFps,
+    audio: isVideo && settings.micOn,
   });
 
   const onCapture = useCallback((c: Capture) => setCaptures((arr) => [c, ...arr]), []);
 
   const { snap, burst, startTimelapse, hdr, longExposure } = useCapture({
-    videoRef, filterCss, filterName: filterDef.name,
-    mirror: settings.mirror, facing, mode: settings.mode, onCapture,
+    videoRef,
+    filterCss,
+    filterName: filterDef.name,
+    mirror: settings.mirror,
+    facing,
+    mode: settings.mode,
+    onCapture,
   });
 
   const computational = useComputationalCapture({ videoRef, onCapture });
 
-  const { recording, paused, elapsed, start: startRec, stop: stopRec, pause: pauseRec, resume: resumeRec } = useRecorder({
-    streamRef, bitrate: settings.bitrate, filterName: filterDef.name, mode: settings.mode,
-    speed: modeDef.defaults?.speed, onCapture,
+  const {
+    recording,
+    paused,
+    elapsed,
+    start: startRec,
+    stop: stopRec,
+    pause: pauseRec,
+    resume: resumeRec,
+  } = useRecorder({
+    streamRef,
+    bitrate: settings.bitrate,
+    filterName: filterDef.name,
+    mode: settings.mode,
+    speed: modeDef.defaults?.speed,
+    onCapture,
   });
 
   const audioLevel = useAudioMeter(streamRef.current, settings.audioMonitor && isVideo);
@@ -149,11 +170,14 @@ export function CameraScreen() {
   const audioEngine = useAudioEngine(streamRef.current, isVideo && settings.micOn && ready);
   useWakeLock(recording);
   useMediaSession({
-    recording, paused,
+    recording,
+    paused,
     onPauseToggle: () => (paused ? resumeRec() : pauseRec()),
     onStop: () => stopRec(),
   });
-  useEffect(() => { videoPipeline.setLut(settings.lutId); }, [settings.lutId, videoPipeline]);
+  useEffect(() => {
+    videoPipeline.setLut(settings.lutId);
+  }, [settings.lutId, videoPipeline]);
   // Histogram analysis only runs when user actually requested a visible aid that needs it.
   const histogramAnalysisActive = ready && (settings.showHistogram || settings.autoMode);
   const histogram = useHistogram(videoRef, histogramAnalysisActive);
@@ -172,12 +196,18 @@ export function CameraScreen() {
   const { get: getLut } = useLuts();
   const activeLut = getLut(settings.lutId);
   const filterEngine = useFilterEngine({
-    videoRef, canvasRef: glCanvasRef,
+    videoRef,
+    canvasRef: glCanvasRef,
     enabled: settings.useFilterEngine && ready,
     params: filterParams,
     mirror: mirroredPreview,
     split: { enabled: settings.beforeAfter, fraction: settings.beforeAfterFraction },
-    lut: { enabled: !!activeLut, lut: activeLut, intensity: settings.lutIntensity, blend: settings.lutBlend },
+    lut: {
+      enabled: !!activeLut,
+      lut: activeLut,
+      intensity: settings.lutIntensity,
+      blend: settings.lutBlend,
+    },
     colorSpace: settings.colorSpace,
     onFrame: ({ frameMs }) => perfMonitor.push({ frameMs, gpuMs: frameMs, renderMs: frameMs }),
   });
@@ -187,91 +217,203 @@ export function CameraScreen() {
   const storage = useStorageBattery(recording, elapsed, effectiveFps);
   const assistant = useSceneAssistant({
     enabled: settings.sceneAssistant && ready,
-    mode: settings.mode, analysis, faces: faces.faces, tilt, recording,
+    mode: settings.mode,
+    analysis,
+    faces: faces.faces,
+    tilt,
+    recording,
   });
   const [dismissedAssistantId, setDismissedAssistantId] = useState<string | null>(null);
   const activeAssistant = assistant && assistant.id !== dismissedAssistantId ? assistant : null;
 
-  const onAssistantAction = useCallback((s: { action?: string }) => {
-    switch (s.action) {
-      case "enable-hdr": update("hdr", true); break;
-      case "enable-night": update("mode", "night"); break;
-      case "enable-portrait": update("mode", "portrait"); break;
-      case "level": update("showLevel", true); break;
-      default: break;
-    }
-    setDismissedAssistantId(assistant?.id ?? null);
-  }, [assistant, update]);
+  const onAssistantAction = useCallback(
+    (s: { action?: string }) => {
+      switch (s.action) {
+        case "enable-hdr":
+          update("hdr", true);
+          break;
+        case "enable-night":
+          update("mode", "night");
+          break;
+        case "enable-portrait":
+          update("mode", "portrait");
+          break;
+        case "level":
+          update("showLevel", true);
+          break;
+        default:
+          break;
+      }
+      setDismissedAssistantId(assistant?.id ?? null);
+    },
+    [assistant, update],
+  );
 
-  useEffect(() => { if (qr.result) setQrResult(qr.result); }, [qr.result]);
-
+  useEffect(() => {
+    if (qr.result) setQrResult(qr.result);
+  }, [qr.result]);
 
   useEffect(() => {
     const adv: MediaTrackConstraintSet[] = [];
     if (caps.zoom) adv.push({ zoom } as MediaTrackConstraintSet);
     if (caps.exposure) adv.push({ exposureCompensation: exposure } as MediaTrackConstraintSet);
     if (caps.torch) adv.push({ torch: flash } as MediaTrackConstraintSet);
-    if (caps.iso && settings.iso !== null) adv.push({ iso: settings.iso } as MediaTrackConstraintSet);
-    if (caps.shutter && settings.shutter !== null) adv.push({ exposureTime: settings.shutter * 10000 } as MediaTrackConstraintSet);
-    if (caps.wb && settings.wb !== null) adv.push({ colorTemperature: settings.wb, whiteBalanceMode: "manual" } as MediaTrackConstraintSet);
-    if (caps.focus && settings.focusManual !== null) adv.push({ focusMode: "manual", focusDistance: settings.focusManual } as MediaTrackConstraintSet);
+    if (caps.iso && settings.iso !== null)
+      adv.push({ iso: settings.iso } as MediaTrackConstraintSet);
+    if (caps.shutter && settings.shutter !== null)
+      adv.push({ exposureTime: settings.shutter * 10000 } as MediaTrackConstraintSet);
+    if (caps.wb && settings.wb !== null)
+      adv.push({
+        colorTemperature: settings.wb,
+        whiteBalanceMode: "manual",
+      } as MediaTrackConstraintSet);
+    if (caps.focus && settings.focusManual !== null)
+      adv.push({
+        focusMode: "manual",
+        focusDistance: settings.focusManual,
+      } as MediaTrackConstraintSet);
     void applyConstraints(adv);
-  }, [zoom, exposure, flash, caps, settings.iso, settings.shutter, settings.wb, settings.focusManual, applyConstraints]);
+  }, [
+    zoom,
+    exposure,
+    flash,
+    caps,
+    settings.iso,
+    settings.shutter,
+    settings.wb,
+    settings.focusManual,
+    applyConstraints,
+  ]);
 
-  useEffect(() => { if (ready) { setZoom(1); setExposure(0); } }, [ready]);
-  useEffect(() => () => { timelapseStopRef.current?.(); timelapseStopRef.current = null; }, [settings.mode]);
+  useEffect(() => {
+    if (ready) {
+      setZoom(1);
+      setExposure(0);
+    }
+  }, [ready]);
+  useEffect(
+    () => () => {
+      timelapseStopRef.current?.();
+      timelapseStopRef.current = null;
+    },
+    [settings.mode],
+  );
 
   const triggerShutter = useCallback(async () => {
     if (busy) return;
-    if (isVideo) { if (recording) stopRec(); else startRec(); return; }
+    if (isVideo) {
+      if (recording) stopRec();
+      else startRec();
+      return;
+    }
     const runCapture = async () => {
       setFlashOverlay(true);
       setTimeout(() => setFlashOverlay(false), 150);
       setBusy(true);
       try {
         switch (settings.mode) {
-          case "burst":         await burst(modeDef.defaults?.burst ?? 10, 100); break;
-          case "hdr":           await hdr(); break;
+          case "burst":
+            await burst(modeDef.defaults?.burst ?? 10, 100);
+            break;
+          case "hdr":
+            await hdr();
+            break;
           case "longexposure":
-          case "night":         await longExposure(modeDef.defaults?.duration ?? 2000); break;
+          case "night":
+            await longExposure(modeDef.defaults?.duration ?? 2000);
+            break;
           case "timelapse": {
-            if (timelapseStopRef.current) { timelapseStopRef.current(); timelapseStopRef.current = null; }
-            else { timelapseStopRef.current = startTimelapse(modeDef.defaults?.interval ?? 1000); }
+            if (timelapseStopRef.current) {
+              timelapseStopRef.current();
+              timelapseStopRef.current = null;
+            } else {
+              timelapseStopRef.current = startTimelapse(modeDef.defaults?.interval ?? 1000);
+            }
             break;
           }
           case "multishot": {
             const original = settings.filterId;
             const variants = ["none", "hollywood", "bw", "kodak"];
-            for (const v of variants) { update("filterId", v); await new Promise((r) => setTimeout(r, 60)); await snap("multishot"); }
-            update("filterId", original); break;
+            for (const v of variants) {
+              update("filterId", v);
+              await new Promise((r) => setTimeout(r, 60));
+              await snap("multishot");
+            }
+            update("filterId", original);
+            break;
           }
-          default: await snap();
+          default:
+            await snap();
         }
-      } finally { setBusy(false); }
+      } finally {
+        setBusy(false);
+      }
     };
     if (settings.timerSec > 0) {
       setCountdown(settings.timerSec);
       const id = setInterval(() => {
-        setCountdown((n) => { if (n <= 1) { clearInterval(id); void runCapture(); return 0; } return n - 1; });
+        setCountdown((n) => {
+          if (n <= 1) {
+            clearInterval(id);
+            void runCapture();
+            return 0;
+          }
+          return n - 1;
+        });
       }, 1000);
-    } else { void runCapture(); }
-  }, [busy, isVideo, recording, startRec, stopRec, settings, modeDef, burst, hdr, longExposure, startTimelapse, snap, update]);
+    } else {
+      void runCapture();
+    }
+  }, [
+    busy,
+    isVideo,
+    recording,
+    startRec,
+    stopRec,
+    settings,
+    modeDef,
+    burst,
+    hdr,
+    longExposure,
+    startTimelapse,
+    snap,
+    update,
+  ]);
 
   const flipCamera = () => setFacing((f) => (f === "user" ? "environment" : "user"));
-  const cycleTimer = () => update("timerSec", TIMER_OPTIONS[(TIMER_OPTIONS.indexOf(settings.timerSec) + 1) % TIMER_OPTIONS.length]);
+  const cycleTimer = () =>
+    update(
+      "timerSec",
+      TIMER_OPTIONS[(TIMER_OPTIONS.indexOf(settings.timerSec) + 1) % TIMER_OPTIONS.length],
+    );
 
   const removeCapture = (id: string) => {
     setCaptures((c) => {
-      const t = c.find((x) => x.id === id); if (t) URL.revokeObjectURL(t.url);
+      const t = c.find((x) => x.id === id);
+      if (t) URL.revokeObjectURL(t.url);
       return c.filter((x) => x.id !== id);
     });
     if (preview?.id === id) setPreview(null);
   };
-  const downloadCapture = (cap: Capture) => {
-    const a = document.createElement("a");
-    a.href = cap.url;
-    a.download = `cineai-${cap.type}-${cap.id.slice(0, 8)}.${cap.type === "photo" ? "jpg" : "webm"}`;
-    a.click();
+  // On Android this writes into the device gallery via MediaStore;
+  // in the browser it falls back to a normal download.
+  const downloadCapture = async (cap: Capture) => {
+    const isPhoto = cap.type === "photo";
+    const fileName = `cineai-${cap.type}-${cap.id.slice(0, 8)}.${isPhoto ? "jpg" : "webm"}`;
+    try {
+      const blob = await (await fetch(cap.url)).blob();
+      const res = await saveMedia({
+        blob,
+        fileName,
+        mimeType: isPhoto ? "image/jpeg" : "video/webm",
+      });
+      haptic(res.ok ? "success" : "warning");
+    } catch {
+      const a = document.createElement("a");
+      a.href = cap.url;
+      a.download = fileName;
+      a.click();
+    }
   };
 
   // Auto-hide chrome after 3.5s inactivity. Always visible while a panel is open or recording.
@@ -295,21 +437,54 @@ export function CameraScreen() {
   // Wave C1 — Unified gesture engine
   const { bind: gestureBind, attachTapHandlers } = useCameraGestures(
     {
-      onFocus: (x, y) => { autoHide.ping(); setTapPulse({ x, y, t: Date.now() }); },
+      onFocus: (x, y) => {
+        autoHide.ping();
+        setTapPulse({ x, y, t: Date.now() });
+      },
       onResetFocus: () => {
         autoHide.ping();
-        setZoom(1); setExposure(0);
-        update("iso", null); update("shutter", null); update("wb", null); update("focusManual", null);
-        setAeAfLocked(false); setExposureLocked(false);
+        setZoom(1);
+        setExposure(0);
+        update("iso", null);
+        update("shutter", null);
+        update("wb", null);
+        update("focusManual", null);
+        setAeAfLocked(false);
+        setExposureLocked(false);
       },
-      onLockToggle: () => { autoHide.ping(); setAeAfLocked((v) => !v); },
-      onZoom: (z) => { autoHide.ping(); setZoom(z); },
-      onSwipeLeft: () => { autoHide.ping(); if (captures[0]) setPreview(captures[0]); },
-      onSwipeRight: () => { autoHide.ping(); if (captures[0]) setPreview(captures[0]); },
-      onSwipeUp: () => { autoHide.ping(); setActiveTool("pro"); },
-      onSwipeDown: () => { autoHide.ping(); setShowSettings(true); },
-      onExposureLock: () => { autoHide.ping(); setExposureLocked((v) => !v); },
-      onCycleLens: () => { autoHide.ping(); haptic("select"); flipCamera(); },
+      onLockToggle: () => {
+        autoHide.ping();
+        setAeAfLocked((v) => !v);
+      },
+      onZoom: (z) => {
+        autoHide.ping();
+        setZoom(z);
+      },
+      onSwipeLeft: () => {
+        autoHide.ping();
+        if (captures[0]) setPreview(captures[0]);
+      },
+      onSwipeRight: () => {
+        autoHide.ping();
+        if (captures[0]) setPreview(captures[0]);
+      },
+      onSwipeUp: () => {
+        autoHide.ping();
+        setActiveTool("pro");
+      },
+      onSwipeDown: () => {
+        autoHide.ping();
+        setShowSettings(true);
+      },
+      onExposureLock: () => {
+        autoHide.ping();
+        setExposureLocked((v) => !v);
+      },
+      onCycleLens: () => {
+        autoHide.ping();
+        haptic("select");
+        flipCamera();
+      },
     },
     { currentZoom: zoom, zoomRange: caps.zoom ?? { min: 1, max: 5 }, enabled: !anyPanelOpen },
   );
@@ -328,6 +503,42 @@ export function CameraScreen() {
     return () => window.removeEventListener("keydown", onKey);
   }, [settings.showDiagnostics, update]);
 
+  // Android native shell: immersive chrome + hardware back navigation.
+  // Back closes the top-most surface, stops an active recording, and only then
+  // falls through to the OS (which minimises the app instead of exiting).
+  useImmersiveChrome();
+  useAndroidBackButton(() => {
+    if (preview) {
+      setPreview(null);
+      return true;
+    }
+    if (showSettings) {
+      setShowSettings(false);
+      return true;
+    }
+    if (showPresets) {
+      setShowPresets(false);
+      return true;
+    }
+    if (showAllModes) {
+      setShowAllModes(false);
+      return true;
+    }
+    if (activeTool) {
+      setActiveTool(null);
+      return true;
+    }
+    if (qrResult) {
+      setQrResult(null);
+      return true;
+    }
+    if (recording) {
+      stopRec();
+      return true;
+    }
+    return false;
+  });
+
   return (
     <div
       className="fixed inset-0 overflow-hidden bg-black text-white"
@@ -337,17 +548,15 @@ export function CameraScreen() {
       style={{ touchAction: "none" }}
     >
       {/* ============ FULLSCREEN PREVIEW (background) ============ */}
-      <div
-        ref={previewRef}
-        className="absolute inset-0 z-0 bg-black"
-        {...gestureBind()}
-      >
+      <div ref={previewRef} className="absolute inset-0 z-0 bg-black" {...gestureBind()}>
         <video
           ref={videoRef}
-          playsInline muted autoPlay
+          playsInline
+          muted
+          autoPlay
           className="absolute inset-0 h-full w-full object-cover"
           style={{
-            filter: useGpuFilter ? undefined : (filterCss === "none" ? undefined : filterCss),
+            filter: useGpuFilter ? undefined : filterCss === "none" ? undefined : filterCss,
             transform: mirroredPreview ? "scaleX(-1)" : undefined,
             visibility: useGpuFilter ? "hidden" : "visible",
           }}
@@ -384,7 +593,6 @@ export function CameraScreen() {
           </div>
         )}
 
-
         {/* Overlays bound to the live preview */}
         {settings.grid && <GridOverlay />}
         {settings.showLevel && <LevelIndicator tilt={tilt} />}
@@ -392,32 +600,46 @@ export function CameraScreen() {
         {(settings.zebra || settings.showClipping || settings.shadowsClip) && (
           <ZebraClipOverlay
             videoRef={videoRef}
-            zebraEnabled={settings.zebra} zebraThreshold={settings.zebraThreshold}
-            clipEnabled={settings.showClipping} clipThreshold={settings.clipThreshold}
-            shadowsEnabled={settings.shadowsClip} shadowThreshold={settings.shadowThreshold}
+            zebraEnabled={settings.zebra}
+            zebraThreshold={settings.zebraThreshold}
+            clipEnabled={settings.showClipping}
+            clipThreshold={settings.clipThreshold}
+            shadowsEnabled={settings.shadowsClip}
+            shadowThreshold={settings.shadowThreshold}
             mirrored={mirroredPreview}
           />
         )}
-        {wantFaces && faces.supported && <FaceOverlay faces={faces.faces} mirrored={mirroredPreview} />}
+        {wantFaces && faces.supported && (
+          <FaceOverlay faces={faces.faces} mirrored={mirroredPreview} />
+        )}
         {wantDocEdges && (
-          <DocumentEdgesOverlay auto={docEdges.auto} confidence={docEdges.confidence} defaultQuad={docEdges.defaultQuad} />
+          <DocumentEdgesOverlay
+            auto={docEdges.auto}
+            confidence={docEdges.confidence}
+            defaultQuad={docEdges.defaultQuad}
+          />
         )}
         <ModeGuide mode={settings.mode} recording={recording} />
         <CompositionOverlay type={settings.composition} />
         {settings.showHistogram && (
-          <div className="absolute right-3 top-20 z-10"><Histogram data={histogram} /></div>
+          <div className="absolute right-3 top-20 z-10">
+            <Histogram data={histogram} />
+          </div>
         )}
         {settings.showLumaHistogram && histogram && (
           <div className="absolute right-3 top-20 z-10 rounded-md bg-black/60 p-1.5 backdrop-blur">
-            <Histogram data={{ r: histogram.g, g: histogram.g, b: histogram.g, max: histogram.max }} />
+            <Histogram
+              data={{ r: histogram.g, g: histogram.g, b: histogram.g, max: histogram.max }}
+            />
           </div>
         )}
         <WaveformOverlay videoRef={videoRef} enabled={settings.showWaveform && ready} />
         <VectorscopeOverlay videoRef={videoRef} enabled={settings.showVectorscope && ready} />
         {settings.audioMonitor && isVideo && !recording && (
-          <div className="absolute right-3 top-32 z-10"><AudioMeter level={audioLevel} /></div>
+          <div className="absolute right-3 top-32 z-10">
+            <AudioMeter level={audioLevel} />
+          </div>
         )}
-
 
         {/* Tap-to-focus indicator */}
         <FocusRing pulse={tapPulse} />
@@ -430,10 +652,14 @@ export function CameraScreen() {
         {/* Countdown */}
         {countdown > 0 && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/30">
-            <span className="text-[9rem] font-black text-white drop-shadow-2xl tabular-nums">{countdown}</span>
+            <span className="text-[9rem] font-black text-white drop-shadow-2xl tabular-nums">
+              {countdown}
+            </span>
           </div>
         )}
-        {flashOverlay && <div className="pointer-events-none absolute inset-0 z-30 animate-[fadeOut_0.15s_ease-out_forwards] bg-white" />}
+        {flashOverlay && (
+          <div className="pointer-events-none absolute inset-0 z-30 animate-[fadeOut_0.15s_ease-out_forwards] bg-white" />
+        )}
 
         {settings.mode === "timelapse" && timelapseStopRef.current && (
           <div className="absolute right-3 top-3 z-10 rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">
@@ -448,10 +674,27 @@ export function CameraScreen() {
             <p className="break-all text-sm font-bold text-white">{qrResult}</p>
             <div className="mt-2 flex gap-2">
               {qrResult.startsWith("http") && (
-                <a href={qrResult} target="_blank" rel="noreferrer" className="rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">فتح</a>
+                <a
+                  href={qrResult}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground"
+                >
+                  فتح
+                </a>
               )}
-              <button onClick={() => navigator.clipboard?.writeText(qrResult)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">نسخ</button>
-              <button onClick={() => setQrResult(null)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">إغلاق</button>
+              <button
+                onClick={() => navigator.clipboard?.writeText(qrResult)}
+                className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold"
+              >
+                نسخ
+              </button>
+              <button
+                onClick={() => setQrResult(null)}
+                className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold"
+              >
+                إغلاق
+              </button>
             </div>
           </div>
         )}
@@ -462,8 +705,15 @@ export function CameraScreen() {
             <div className="max-w-sm space-y-3">
               <p className="text-lg font-bold text-destructive">تعذر الوصول إلى الكاميرا</p>
               <p className="text-sm text-white/70">{error}</p>
-              <p className="text-xs text-white/50">يجب السماح بالوصول للكاميرا والميكروفون من إعدادات المتصفح.</p>
-              <button onClick={start} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">إعادة المحاولة</button>
+              <p className="text-xs text-white/50">
+                يجب السماح بالوصول للكاميرا والميكروفون من إعدادات المتصفح.
+              </p>
+              <button
+                onClick={start}
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground"
+              >
+                إعادة المحاولة
+              </button>
             </div>
           </div>
         )}
@@ -480,13 +730,21 @@ export function CameraScreen() {
         <div className="pointer-events-auto w-full">
           <ProTopBar
             orientation={orientation}
-            autoMode={settings.autoMode} onToggleAuto={() => update("autoMode", !settings.autoMode)}
-            flash={flash} onToggleFlash={() => setFlash((f) => !f)}
-            grid={settings.grid} onToggleGrid={() => update("grid", !settings.grid)}
-            level={settings.showLevel} onToggleLevel={() => update("showLevel", !settings.showLevel)}
-            timerSec={settings.timerSec} onCycleTimer={cycleTimer}
-            recording={recording} paused={paused} elapsed={elapsed}
-            resolution={settings.resolution} fps={settings.fps}
+            autoMode={settings.autoMode}
+            onToggleAuto={() => update("autoMode", !settings.autoMode)}
+            flash={flash}
+            onToggleFlash={() => setFlash((f) => !f)}
+            grid={settings.grid}
+            onToggleGrid={() => update("grid", !settings.grid)}
+            level={settings.showLevel}
+            onToggleLevel={() => update("showLevel", !settings.showLevel)}
+            timerSec={settings.timerSec}
+            onCycleTimer={cycleTimer}
+            recording={recording}
+            paused={paused}
+            elapsed={elapsed}
+            resolution={settings.resolution}
+            fps={settings.fps}
             onOpenSettings={() => setShowSettings(true)}
             onOpenPresets={() => setShowPresets(true)}
           />
@@ -506,12 +764,17 @@ export function CameraScreen() {
           {recording && isVideo ? (
             <div className={`mb-2 flex ${isLandscape ? "justify-start pl-2" : "justify-center"}`}>
               <CinematicHUD
-                elapsed={elapsed} paused={paused}
-                fps={effectiveFps} bitrate={settings.bitrate}
-                codec="vp9" resolution={settings.resolution}
+                elapsed={elapsed}
+                paused={paused}
+                fps={effectiveFps}
+                bitrate={settings.bitrate}
+                codec="vp9"
+                resolution={settings.resolution}
                 meter={audioEngine.meter}
-                storageGB={storage.storageGB} batteryPct={storage.batteryPct}
-                charging={storage.charging} thermal={storage.thermal}
+                storageGB={storage.storageGB}
+                batteryPct={storage.batteryPct}
+                charging={storage.charging}
+                thermal={storage.thermal}
                 lutName={activeLut?.name ?? null}
                 colorProfile={videoPipeline.state.colorProfile}
                 stabilization={videoPipeline.state.stabilization}
@@ -522,21 +785,33 @@ export function CameraScreen() {
           ) : recording ? (
             <div className={`mb-2 flex ${isLandscape ? "justify-start pl-2" : "justify-center"}`}>
               <RecordingHUD
-                elapsed={elapsed} paused={paused}
-                fps={effectiveFps} bitrate={settings.bitrate} resolution={settings.resolution}
+                elapsed={elapsed}
+                paused={paused}
+                fps={effectiveFps}
+                bitrate={settings.bitrate}
+                resolution={settings.resolution}
                 audioLevel={audioLevel}
-                storageGB={storage.storageGB} batteryPct={storage.batteryPct}
-                charging={storage.charging} thermal={storage.thermal}
+                storageGB={storage.storageGB}
+                batteryPct={storage.batteryPct}
+                charging={storage.charging}
+                thermal={storage.thermal}
               />
             </div>
           ) : settings.contextualHud ? (
             <div className="mb-2">
               <ContextualHUD
                 mode={settings.mode}
-                iso={settings.iso} shutter={settings.shutter} exposure={exposure}
-                resolution={settings.resolution} fps={effectiveFps} bitrate={settings.bitrate}
-                faces={faces.faces} meanLuma={analysis.meanLuma}
-                analysis={analysis} tilt={tilt} recording={recording}
+                iso={settings.iso}
+                shutter={settings.shutter}
+                exposure={exposure}
+                resolution={settings.resolution}
+                fps={effectiveFps}
+                bitrate={settings.bitrate}
+                faces={faces.faces}
+                meanLuma={analysis.meanLuma}
+                analysis={analysis}
+                tilt={tilt}
+                recording={recording}
               />
             </div>
           ) : null}
@@ -547,13 +822,18 @@ export function CameraScreen() {
             onOpen={(k) => setActiveTool((cur) => (cur === k ? null : k))}
           />
           <ModeSegmented
-            mode={settings.mode} orientation={orientation} disabled={recording}
+            mode={settings.mode}
+            orientation={orientation}
+            disabled={recording}
             onChange={(m: Mode) => update("mode", m)}
             onOpenAll={() => setShowAllModes(true)}
           />
           <CaptureRow
-            mode={settings.mode} orientation={orientation}
-            recording={recording} paused={paused} busy={busy}
+            mode={settings.mode}
+            orientation={orientation}
+            recording={recording}
+            paused={paused}
+            busy={busy}
             latest={captures[0]}
             onShutter={triggerShutter}
             onFlip={flipCamera}
@@ -561,7 +841,6 @@ export function CameraScreen() {
             onPauseToggle={() => (paused ? resumeRec() : pauseRec())}
           />
         </div>
-
       </div>
 
       {/* ============ SCENE ASSISTANT TOAST ============ */}
@@ -577,8 +856,6 @@ export function CameraScreen() {
         />
       </div>
 
-
-
       {settings.mode === "qr" && !qr.supported && (
         <div className="absolute inset-x-4 bottom-44 z-20 rounded-xl bg-black/80 p-3 text-center text-xs text-white/70">
           متصفحك لا يدعم BarcodeDetector — جرّب Chrome/Edge على Android.
@@ -589,7 +866,8 @@ export function CameraScreen() {
       {activeTool === "filters" && (
         <FiltersPanel
           orientation={orientation}
-          filterId={settings.filterId} intensity={settings.filterIntensity}
+          filterId={settings.filterId}
+          intensity={settings.filterIntensity}
           category={settings.filterCategory as FilterCategory | "all"}
           favorites={settings.filterFavorites}
           recents={settings.filterRecents}
@@ -642,9 +920,12 @@ export function CameraScreen() {
       {activeTool === "light" && (
         <LightPanel
           orientation={orientation}
-          settings={settings} update={update}
-          exposure={exposure} onExposure={setExposure}
-          flash={flash} onFlash={setFlash}
+          settings={settings}
+          update={update}
+          exposure={exposure}
+          onExposure={setExposure}
+          flash={flash}
+          onFlash={setFlash}
           caps={{ exposure: caps.exposure }}
           onClose={() => setActiveTool(null)}
         />
@@ -652,26 +933,35 @@ export function CameraScreen() {
       {activeTool === "focus" && (
         <FocusPanel
           orientation={orientation}
-          settings={settings} update={update}
+          settings={settings}
+          update={update}
           caps={{ focus: caps.focus, zoom: caps.zoom }}
-          zoom={zoom} onZoom={setZoom}
+          zoom={zoom}
+          onZoom={setZoom}
           onClose={() => setActiveTool(null)}
         />
       )}
       {activeTool === "video" && (
         <VideoStudioPanel
           orientation={orientation}
-          onPresetApplied={(fps, bitrate) => { update("fps", fps); update("bitrate", bitrate); }}
+          onPresetApplied={(fps, bitrate) => {
+            update("fps", fps);
+            update("bitrate", bitrate);
+          }}
           onClose={() => setActiveTool(null)}
         />
       )}
       {activeTool === "ai" && (
         <AIPanel
-          orientation={orientation} settings={settings} update={update}
+          orientation={orientation}
+          settings={settings}
+          update={update}
           onApplyFilter={(id) => update("filterId", id)}
           computationalBusy={computational.busy}
           computationalProgress={computational.progress}
-          onComputational={(m: ComputationalMode) => { void computational.run(m); }}
+          onComputational={(m: ComputationalMode) => {
+            void computational.run(m);
+          }}
           onCancelComputational={computational.cancel}
           onClose={() => setActiveTool(null)}
         />
@@ -679,37 +969,64 @@ export function CameraScreen() {
       {activeTool === "studio" && (
         <StudioPanel
           orientation={orientation}
-          defaultTarget={captures[0] ? { id: captures[0].id, kind: captures[0].type, url: captures[0].url, blob: captures[0].blob } : null}
+          defaultTarget={
+            captures[0]
+              ? {
+                  id: captures[0].id,
+                  kind: captures[0].type,
+                  url: captures[0].url,
+                  blob: captures[0].blob,
+                }
+              : null
+          }
           onClose={() => setActiveTool(null)}
         />
       )}
       {activeTool === "pro" && (
-        <ProPanel orientation={orientation} settings={settings} update={update} caps={caps} onClose={() => setActiveTool(null)} />
+        <ProPanel
+          orientation={orientation}
+          settings={settings}
+          update={update}
+          caps={caps}
+          onClose={() => setActiveTool(null)}
+        />
       )}
       {showAllModes && (
         <ModePickerPanel
-          orientation={orientation} mode={settings.mode}
+          orientation={orientation}
+          mode={settings.mode}
           onPick={(m) => update("mode", m)}
           onClose={() => setShowAllModes(false)}
         />
       )}
       {showSettings && (
-        <SettingsSheet onClose={() => setShowSettings(false)} settings={settings} update={update} reset={reset} />
+        <SettingsSheet
+          onClose={() => setShowSettings(false)}
+          settings={settings}
+          update={update}
+          reset={reset}
+        />
       )}
       {showPresets && (
         <PresetsSheet
           onClose={() => setShowPresets(false)}
           presets={presets}
           onSave={savePreset}
-          onApply={(p) => { applyPreset(p); setShowPresets(false); }}
+          onApply={(p) => {
+            applyPreset(p);
+            setShowPresets(false);
+          }}
           onDelete={deletePreset}
         />
       )}
       {preview && (
         <GalleryViewer
-          captures={captures} current={preview}
-          onClose={() => setPreview(null)} onSelect={setPreview}
-          onDelete={removeCapture} onDownload={downloadCapture}
+          captures={captures}
+          current={preview}
+          onClose={() => setPreview(null)}
+          onSelect={setPreview}
+          onDelete={removeCapture}
+          onDownload={downloadCapture}
         />
       )}
 

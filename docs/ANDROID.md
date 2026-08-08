@@ -1,0 +1,80 @@
+# CineAI Camera Pro — Android Native Build
+
+The product ships as a real Android application. The React/TypeScript camera app
+is the entire experience; Android provides the shell, permissions, and hardware
+bridges. **Everything stays on-device** — no accounts, no database, no cloud.
+
+## Architecture
+
+```text
+React app (src/features/camera)
+        │  talks only to interfaces
+        ▼
+src/features/platform/native/
+  types.ts        capability + provider contracts
+  capabilities.ts runtime detection (web / android)
+  bridge.ts       haptics, MediaStore save, share, system bars, orientation
+  permissions.ts  camera / mic runtime permissions
+  hooks.ts        hardware back, app lifecycle, immersive chrome
+  camera/CameraProvider.ts   swappable camera implementation
+        ▼
+Capacitor bridge  ──►  android/  (Kotlin shell + MediaStorePlugin)
+```
+
+Every bridge call has a browser fallback, so `bun run dev` and the deployed web
+build keep working unchanged.
+
+### Swapping in CameraX later
+
+`CameraProvider` is the only camera contract the app knows. To move to native
+CameraX, implement the interface against a Capacitor plugin and call
+`registerCameraProvider(myCameraXProvider)` once at boot. No UI/component code
+changes.
+
+## Native surfaces wired today
+
+| Feature | Native path | Web fallback |
+| --- | --- | --- |
+| Haptics | Capacitor Haptics → Vibrator | `navigator.vibrate` |
+| Save photo/video | `MediaStoreBridge.saveMedia` (gallery) | Blob download |
+| Share | Native share sheet | Web Share API |
+| Hardware back | `App.backButton` → closes panels, stops REC, minimises | history/popstate |
+| Lifecycle | `App.appStateChange` → releases camera in background | `visibilitychange` |
+| Keep awake | `FLAG_KEEP_SCREEN_ON` | Screen Wake Lock API |
+| Orientation | ScreenOrientation lock | `screen.orientation.lock` |
+| Immersive chrome | Edge-to-edge + cutout `shortEdges` | CSS safe-area insets |
+
+Runtime status is visible in the developer dashboard (`Ctrl+Shift+K` → `native`).
+
+## Permissions
+
+Declared in `android/app/src/main/AndroidManifest.xml`: CAMERA, RECORD_AUDIO,
+MODIFY_AUDIO_SETTINGS, VIBRATE, WAKE_LOCK, READ_MEDIA_IMAGES/VIDEO (API 33+),
+legacy storage capped by `maxSdkVersion`. Runtime prompts are triggered from JS
+through `requestPermissions()`; the WebView grant is auto-approved by
+`MainActivity` once the OS has granted the app.
+
+## Build
+
+```bash
+bun install
+bun run android:sync            # web build + capacitor sync
+bun run android:open            # open in Android Studio
+bun run android:build:debug     # APK  → android/app/build/outputs/apk/debug
+bun run android:build:release   # AAB  → android/app/build/outputs/bundle/release
+```
+
+Release signing: copy `android/keystore.properties.example` to
+`android/keystore.properties` and fill in your key. Never commit the real file
+or the keystore. Release builds enable R8 shrinking with rules in
+`android/app/proguard-rules.pro`.
+
+Targets: `minSdk 24`, `compileSdk`/`targetSdk 36`, Java/Kotlin 21, AAB with
+language/density/ABI splits.
+
+## Orientation
+
+The activity is `fullSensor` and handles orientation changes itself
+(`configChanges`), so the camera stream is never torn down on rotation. The UI
+re-lays out through `useOrientation()`; `lockOrientation()` is available for
+modes that need a fixed frame.

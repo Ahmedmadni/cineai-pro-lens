@@ -42,31 +42,62 @@ class FlagsImpl {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) this.flags = { ...this.flags, ...JSON.parse(raw) };
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
     try {
       const params = new URLSearchParams(window.location.search).get("ff");
-      if (params) for (const k of params.split(",")) if (k in this.flags) this.flags[k as FlagKey] = true;
-    } catch { /* ignore */ }
+      if (params)
+        for (const k of params.split(",")) if (k in this.flags) this.flags[k as FlagKey] = true;
+    } catch {
+      /* ignore */
+    }
     (window as unknown as { __FF?: unknown }).__FF = this;
   }
 
-  is(key: FlagKey): boolean { return !!this.flags[key]; }
-  all(): Record<FlagKey, boolean> { return { ...this.flags }; }
+  is(key: FlagKey): boolean {
+    return !!this.flags[key];
+  }
+  all(): Record<FlagKey, boolean> {
+    return { ...this.flags };
+  }
   set(key: FlagKey, value: boolean) {
     this.flags[key] = value;
     this.persist();
     logger.info("app", `feature flag ${key}=${value}`);
     this.emit();
   }
-  reset() { this.flags = { ...DEFAULTS }; this.persist(); this.emit(); }
-  subscribe(l: Listener) { this.listeners.add(l); return () => this.listeners.delete(l); }
+  reset() {
+    this.flags = { ...DEFAULTS };
+    this.persist();
+    this.emit();
+  }
+  subscribe(l: Listener) {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  }
   private persist() {
     if (typeof window === "undefined") return;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.flags)); } catch { /* ignore */ }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.flags));
+    } catch {
+      /* ignore */
+    }
   }
-  private emit() { const snap = this.all(); for (const l of this.listeners) { try { l(snap); } catch { /* ignore */ } } }
+  private emit() {
+    const snap = this.all();
+    for (const l of this.listeners) {
+      try {
+        l(snap);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
 }
 
 export const featureFlags = new FlagsImpl();
 
-export function isFlagEnabled(key: FlagKey): boolean { return featureFlags.is(key); }
+export function isFlagEnabled(key: FlagKey): boolean {
+  return featureFlags.is(key);
+}

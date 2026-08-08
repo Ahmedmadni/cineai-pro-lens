@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceCapabilities, Facing, ResolutionKey } from "../types";
 import { RESOLUTIONS } from "../constants/specs";
+import { getCameraProvider, useAppLifecycle } from "@/features/platform/native";
 
 type Params = {
   facing: Facing;
@@ -17,23 +18,28 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [caps, setCaps] = useState<DeviceCapabilities>({
-    zoom: null, exposure: null, iso: null, shutter: null,
-    wb: null, focus: null, torch: false, facingModes: [],
+    zoom: null,
+    exposure: null,
+    iso: null,
+    shutter: null,
+    wb: null,
+    focus: null,
+    torch: false,
+    facingModes: [],
   });
 
   const start = useCallback(async () => {
     try {
       setError(null);
       setReady(false);
-      if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
+      const provider = getCameraProvider();
+      if (streamRef.current) provider.close(streamRef.current);
       const res = RESOLUTIONS[resolution];
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: facing },
-          width:  { ideal: res.w },
-          height: { ideal: res.h },
-          frameRate: { ideal: fps },
-        },
+      const stream = await provider.open({
+        facing,
+        width: res.w,
+        height: res.h,
+        fps,
         audio,
       });
       streamRef.current = stream;
@@ -43,10 +49,13 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
       }
       const track = stream.getVideoTracks()[0];
       const c = (track.getCapabilities?.() ?? {}) as MediaTrackCapabilities & {
-        zoom?: RangeCap; torch?: boolean;
+        zoom?: RangeCap;
+        torch?: boolean;
         exposureCompensation?: RangeCap;
-        iso?: RangeCap; exposureTime?: RangeCap;
-        colorTemperature?: RangeCap; focusDistance?: RangeCap;
+        iso?: RangeCap;
+        exposureTime?: RangeCap;
+        colorTemperature?: RangeCap;
+        focusDistance?: RangeCap;
         facingMode?: string[];
       };
       setCaps({
@@ -67,13 +76,32 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
 
   useEffect(() => {
     start();
-    return () => { streamRef.current?.getTracks().forEach((t) => t.stop()); };
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
   }, [start]);
 
+  // Android/Chrome lifecycle: release the sensor when the app leaves the
+  // foreground (required so other apps can use the camera) and re-acquire it
+  // on return.
+  const startRef = useRef(start);
+  startRef.current = start;
+  useAppLifecycle(
+    useCallback((state) => {
+      if (state === "background") {
+        streamRef.current?.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        setReady(false);
+      } else if (!streamRef.current) {
+        void startRef.current();
+      }
+    }, []),
+  );
+
   const applyConstraints = useCallback(async (advanced: MediaTrackConstraintSet[]) => {
-    const track = streamRef.current?.getVideoTracks()[0];
-    if (!track || !advanced.length) return;
-    try { await track.applyConstraints({ advanced }); } catch { /* unsupported */ }
+    const stream = streamRef.current;
+    if (!stream) return;
+    await getCameraProvider().applyConstraints(stream, advanced);
   }, []);
 
   return { videoRef, streamRef, error, ready, caps, start, applyConstraints };

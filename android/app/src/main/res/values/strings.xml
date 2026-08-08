@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CineAI Camera Pro</string>
+    <string name="title_activity_main">CineAI Camera Pro</string>
+    <string name="package_name">com.cineai.camerapro</string>
+    <string name="custom_url_scheme">com.cineai.camerapro</string>
+</resources>
