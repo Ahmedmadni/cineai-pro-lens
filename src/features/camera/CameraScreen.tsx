@@ -269,12 +269,27 @@ export function CameraScreen() {
     });
     if (preview?.id === id) setPreview(null);
   };
-  const downloadCapture = (cap: Capture) => {
-    const a = document.createElement("a");
-    a.href = cap.url;
-    a.download = `cineai-${cap.type}-${cap.id.slice(0, 8)}.${cap.type === "photo" ? "jpg" : "webm"}`;
-    a.click();
+  // On Android this writes into the device gallery via MediaStore;
+  // in the browser it falls back to a normal download.
+  const downloadCapture = async (cap: Capture) => {
+    const isPhoto = cap.type === "photo";
+    const fileName = `cineai-${cap.type}-${cap.id.slice(0, 8)}.${isPhoto ? "jpg" : "webm"}`;
+    try {
+      const blob = await (await fetch(cap.url)).blob();
+      const res = await saveMedia({
+        blob,
+        fileName,
+        mimeType: isPhoto ? "image/jpeg" : "video/webm",
+      });
+      haptic(res.ok ? "success" : "warning");
+    } catch {
+      const a = document.createElement("a");
+      a.href = cap.url;
+      a.download = fileName;
+      a.click();
+    }
   };
+
 
   // Auto-hide chrome after 3.5s inactivity. Always visible while a panel is open or recording.
   const anyPanelOpen = !!activeTool || showSettings || showPresets || showAllModes || !!preview;
