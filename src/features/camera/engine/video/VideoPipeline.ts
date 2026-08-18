@@ -53,9 +53,19 @@ export class VideoPipeline {
     };
     this.emit();
   }
-  setStabilization(mode: StabilizationMode) { this.state = { ...this.state, stabilization: mode }; this.emit(); }
-  setLut(id: string | null) { this.state = { ...this.state, lutId: id }; this.emit(); }
-  setAiModules(ids: string[]) { this.state = { ...this.state, aiModules: ids }; this.emit(); }
+  setStabilization(mode: StabilizationMode) {
+    if (this.state.stabilization === mode) return;
+    this.state = { ...this.state, stabilization: mode }; this.emit();
+  }
+  setLut(id: string | null) {
+    if (this.state.lutId === id) return;
+    this.state = { ...this.state, lutId: id }; this.emit();
+  }
+  setAiModules(ids: string[]) {
+    const cur = this.state.aiModules;
+    if (cur.length === ids.length && cur.every((v, i) => v === ids[i])) return;
+    this.state = { ...this.state, aiModules: ids }; this.emit();
+  }
   toggleStage(id: VideoStageId, enabled: boolean) {
     const next = new Set(this.state.enabledStages);
     enabled ? next.add(id) : next.delete(id);
