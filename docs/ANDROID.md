@@ -54,20 +54,43 @@ legacy storage capped by `maxSdkVersion`. Runtime prompts are triggered from JS
 through `requestPermissions()`; the WebView grant is auto-approved by
 `MainActivity` once the OS has granted the app.
 
-## Build
+## Build (APK / AAB)
+
+Requirements on the build machine: JDK 21, Android SDK (API 36) + build tools,
+Bun. Android Studio installs both automatically.
 
 ```bash
 bun install
-bun run android:sync            # web build + capacitor sync
+bun run android:sync            # vite build + static shell + capacitor sync
 bun run android:open            # open in Android Studio
-bun run android:build:debug     # APK  → android/app/build/outputs/apk/debug
-bun run android:build:release   # AAB  → android/app/build/outputs/bundle/release
+bun run android:build:debug     # debug APK   → android/app/build/outputs/apk/debug/app-debug.apk
+bun run android:build:apk       # release APK → android/app/build/outputs/apk/release/app-release.apk
+bun run android:build:release   # release AAB → android/app/build/outputs/bundle/release
+bun run android:clean           # gradle clean
 ```
 
-Release signing: copy `android/keystore.properties.example` to
-`android/keystore.properties` and fill in your key. Never commit the real file
-or the keystore. Release builds enable R8 shrinking with rules in
+`android:sync` runs three steps: `vite build`, then
+`scripts/prerender-static.mjs` (renders `/` and `/camera` into real HTML files
+so the WebView bundle works fully offline), then `cap sync android`, which
+copies `dist/client` into `android/app/src/main/assets/public`.
+
+### Release signing
+
+```bash
+keytool -genkey -v -keystore android/release.keystore -alias cineai \
+        -keyalg RSA -keysize 2048 -validity 10000
+cp android/keystore.properties.example android/keystore.properties  # fill in values
+```
+
+Never commit `keystore.properties` or the keystore itself. Without them Gradle
+still builds, but the release artifact is unsigned and cannot be installed or
+uploaded. Release builds enable R8 shrinking with rules in
 `android/app/proguard-rules.pro`.
+
+### CI
+
+`.github/workflows/android-apk.yml` builds a debug APK on demand
+(`workflow_dispatch`) or on a `v*` tag and uploads it as a build artifact.
 
 Targets: `minSdk 24`, `compileSdk`/`targetSdk 36`, Java/Kotlin 21, AAB with
 language/density/ABI splits.
