@@ -10,12 +10,15 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "android:sync": "vite build && cap sync android",
-    "android:copy": "vite build && cap copy android",
+    "android:sync": "vite build && node scripts/prerender-static.mjs && cap sync android",
+    "android:copy": "vite build && node scripts/prerender-static.mjs && cap copy android",
     "android:open": "cap open android",
-    "android:run": "vite build && cap run android",
-    "android:build:debug": "vite build && cap sync android && cd android && ./gradlew assembleDebug",
-    "android:build:release": "vite build && cap sync android && cd android && ./gradlew bundleRelease"
+    "android:run": "bun run android:sync && cap run android",
+    "android:build:debug": "bun run android:sync && cd android && ./gradlew assembleDebug",
+    "android:build:release": "bun run android:sync && cd android && ./gradlew bundleRelease",
+    "android:prerender": "node scripts/prerender-static.mjs",
+    "android:build:apk": "bun run android:sync && cd android && ./gradlew assembleRelease",
+    "android:clean": "cd android && ./gradlew clean"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.1",
