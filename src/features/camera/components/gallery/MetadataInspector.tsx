@@ -1,0 +1,126 @@
+// Wave C3 — Metadata inspector drawer.
+// Full EXIF-style readout of the capture sidecar + tags + JSON export.
+import { useMemo, useState } from "react";
+import { X, Copy, Download, Star, Tag } from "lucide-react";
+import type { Capture } from "../../types";
+import { MetadataStore } from "../../engine/metadata/sidecar";
+import { emptyMetadata, type CaptureMetadata } from "../../engine/metadata/schema";
+import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
+
+type Props = { capture: Capture; onClose: () => void };
+
+const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
+  <div className="flex items-start justify-between gap-3 border-b border-white/5 py-2 text-xs">
+    <span className="text-white/50">{label}</span>
+    <span className="text-left font-mono text-white/90">{value ?? "—"}</span>
+  </div>
+);
+
+export function MetadataInspector({ capture, onClose }: Props) {
+  const lib = useGalleryLibrary();
+  const entry = lib.entry(capture.id);
+  const [tagDraft, setTagDraft] = useState("");
+
+  const meta: CaptureMetadata = useMemo(() => {
+    const stored = MetadataStore.get(capture.id);
+    if (stored) return stored;
+    return {
+      ...emptyMetadata(),
+      captureId: capture.id,
+      createdAt: capture.createdAt,
+      mode: capture.mode,
+      filterName: capture.filter,
+      resolution: capture.width && capture.height ? `${capture.width}×${capture.height}` : "—",
+    };
+  }, [capture]);
+
+  const json = JSON.stringify({ ...meta, library: entry, sizeBytes: capture.blob?.size ?? 0 }, null, 2);
+
+  const copy = () => void navigator.clipboard?.writeText(json);
+  const exportJson = () => {
+    const blob = new Blob([json], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `cineai-meta-${capture.id.slice(0, 8)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/60" dir="rtl" onClick={onClose}>
+      <div
+        className="max-h-[85vh] overflow-y-auto rounded-t-3xl bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-bold text-white">تفاصيل اللقطة</h2>
+          <div className="flex gap-2">
+            <button onClick={() => lib.toggleFavorite(capture.id)} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="مفضلة">
+              <Star className={`h-4 w-4 ${entry.favorite ? "fill-primary text-primary" : "text-white"}`} />
+            </button>
+            <button onClick={copy} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="نسخ JSON">
+              <Copy className="h-4 w-4 text-white" />
+            </button>
+            <button onClick={exportJson} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="تصدير JSON">
+              <Download className="h-4 w-4 text-white" />
+            </button>
+            <button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="إغلاق">
+              <X className="h-4 w-4 text-white" />
+            </button>
+          </div>
+        </div>
+
+        <Row label="المعرف" value={capture.id.slice(0, 8)} />
+        <Row label="التاريخ" value={new Date(meta.createdAt).toLocaleString("ar")} />
+        <Row label="النوع" value={capture.type === "photo" ? "صورة" : "فيديو"} />
+        <Row label="الوضع" value={meta.mode} />
+        <Row label="الدقة" value={meta.resolution} />
+        <Row label="النسبة" value={meta.ratio} />
+        <Row label="FPS" value={meta.fps} />
+        <Row label="ISO" value={meta.iso ?? "تلقائي"} />
+        <Row label="الغالق" value={meta.shutter ? `1/${Math.round(1 / meta.shutter)}` : "تلقائي"} />
+        <Row label="توازن اللون" value={meta.wb ? `${meta.wb}K` : "تلقائي"} />
+        <Row label="تعويض التعريض" value={meta.exposureComp} />
+        <Row label="التقريب" value={`${meta.zoom}×`} />
+        <Row label="الفلتر" value={`${meta.filterName} (${Math.round(meta.filterIntensity * 100)}%)`} />
+        <Row label="LUT" value={meta.lutName ? `${meta.lutName} · ${Math.round(meta.lutIntensity * 100)}%` : "—"} />
+        <Row label="فضاء اللون" value={meta.colorSpace} />
+        <Row label="وحدات AI" value={meta.aiModules.length ? meta.aiModules.join("، ") : "—"} />
+        <Row label="الحجم" value={`${(((capture.blob?.size ?? 0) / 1024 / 1024) || 0).toFixed(2)} MB`} />
+        <Row label="إصدار المعالجة" value={meta.version} />
+
+        <div className="mt-4">
+          <div className="mb-2 flex items-center gap-1 text-xs font-bold text-white/70">
+            <Tag className="h-3.5 w-3.5" /> الوسوم
+          </div>
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {entry.tags.map((t) => (
+              <button
+                key={t}
+                onClick={() => lib.removeTag(capture.id, t)}
+                className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] text-white/80"
+              >
+                {t} ×
+              </button>
+            ))}
+            {entry.tags.length === 0 && <span className="text-[11px] text-white/40">لا توجد وسوم</span>}
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              lib.addTag(capture.id, tagDraft);
+              setTagDraft("");
+            }}
+          >
+            <input
+              value={tagDraft}
+              onChange={(e) => setTagDraft(e.target.value)}
+              placeholder="أضف وسمًا واضغط Enter"
+              className="h-9 w-full rounded-full bg-white/10 px-3 text-xs text-white placeholder:text-white/40 outline-none focus:ring-2 focus:ring-primary/60"
+            />
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
