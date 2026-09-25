@@ -62,15 +62,14 @@ export function ExportCenter({ capture, onClose }: Props) {
         if (isPhoto) {
           const img = await loadBitmap(capture.url);
           report(0.4);
-          if (watermark.trim()) {
-            const c = document.createElement("canvas");
-            const scale = maxWidth && img.width > maxWidth ? maxWidth / img.width : 1;
-            c.width = Math.round(img.width * scale);
-            c.height = Math.round(img.height * scale);
-            c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-            stamp(c, watermark.trim());
-            blob = await encodeCanvas(c, { format, quality });
-          } else {
+          const c = document.createElement("canvas");
+          const scale = maxWidth && img.width > maxWidth ? maxWidth / img.width : 1;
+          c.width = Math.round(img.width * scale);
+          c.height = Math.round(img.height * scale);
+          c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+          if (watermark.trim()) stamp(c, watermark.trim());
+          blob = await encodeCanvas(c, { format, quality });
+        } else {
             blob = await encodeCanvas(img, { format, quality, maxWidth: maxWidth || undefined });
           }
         } else {
