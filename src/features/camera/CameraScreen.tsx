@@ -91,6 +91,8 @@ export function CameraScreen() {
   const [facing, setFacing] = useState<Facing>("environment");
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [preview, setPreview] = useState<Capture | null>(null);
+  const [showGallery, setShowGallery] = useState(false);
+
   const [flashOverlay, setFlashOverlay] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [busy, setBusy] = useState(false);
