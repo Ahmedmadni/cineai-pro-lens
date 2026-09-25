@@ -1,0 +1,64 @@
+// Wave C4 — Smart filter recommendations driven by the live scene classifier.
+import { useEffect, useState } from "react";
+import { analyzeScene } from "../computational/sceneClassifier";
+import type { SceneReport, SceneTag } from "../computational/types";
+import { pluginRegistry } from "../plugins/registry";
+
+const TAG_FILTERS: Record<SceneTag, string[]> = {
+  sky: ["ocean", "ai-hdr", "fuji"],
+  skin: ["soft-skin", "portra", "glow"],
+  portrait: ["soft-skin", "studio", "portra"],
+  food: ["kodak", "golden", "ektar"],
+  animal: ["ai-enhance", "fuji"],
+  plant: ["fuji", "mint", "ektar"],
+  document: ["high-key-bw", "ai-enhance"],
+  car: ["teal-orange", "blade"],
+  building: ["nolan", "silver", "teal-orange"],
+  sunset: ["sunset", "golden", "hollywood"],
+  night: ["ai-night", "cinestill", "anime-night"],
+  unknown: ["hollywood", "kodak", "ai-enhance"],
+};
+
+export type FilterSuggestion = { id: string; score: number; reason: SceneTag };
+
+export function recommendFilters(report: SceneReport, max = 4): FilterSuggestion[] {
+  const scores = new Map<string, FilterSuggestion>();
+  const add = (id: string, score: number, reason: SceneTag) => {
+    const prev = scores.get(id);
+    if (!prev || prev.score < score) scores.set(id, { id, score, reason });
+  };
+  const tags = Object.entries(report.tags) as [SceneTag, number][];
+  tags.forEach(([tag, conf]) => TAG_FILTERS[tag]?.forEach((id, i) => add(id, conf * (1 - i * 0.15), tag)));
+  if (report.lowLight) TAG_FILTERS.night.forEach((id, i) => add(id, 0.9 - i * 0.1, "night"));
+  if (report.faces > 0) TAG_FILTERS.portrait.forEach((id, i) => add(id, 0.85 - i * 0.1, "portrait"));
+  pluginRegistry.filterSuggesters().forEach((s) => s(report).forEach((x) => add(x.id, x.score, x.reason)));
+  if (scores.size === 0) TAG_FILTERS.unknown.forEach((id, i) => add(id, 0.3 - i * 0.05, "unknown"));
+  return [...scores.values()].sort((a, b) => b.score - a.score).slice(0, max);
+}
+
+/** Samples the live preview every `intervalMs` at low resolution. */
+export function useFilterRecommendations(enabled = true, intervalMs = 3000) {
+  const [list, setList] = useState<FilterSuggestion[]>([]);
+  useEffect(() => {
+    if (!enabled || typeof document === "undefined") return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 96; canvas.height = 128;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    let last = "";
+    const tick = () => {
+      if (document.hidden || !ctx) return;
+      const v = document.querySelector("video");
+      if (!v || v.readyState < 2 || !v.videoWidth) return;
+      try {
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        const next = recommendFilters(analyzeScene(ctx.getImageData(0, 0, canvas.width, canvas.height)));
+        const key = next.map((n) => n.id).join(",");
+        if (key !== last) { last = key; setList(next); }
+      } catch { /* tainted or not ready */ }
+    };
+    tick();
+    const t = window.setInterval(tick, intervalMs);
+    return () => window.clearInterval(t);
+  }, [enabled, intervalMs]);
+  return list;
+}

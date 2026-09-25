@@ -1,0 +1,72 @@
+// Wave C4 — Plugin architecture. Plugins extend the app without touching core
+// code: they can contribute filter suggesters, pipeline hooks and commands.
+import type { SceneReport, SceneTag } from "../computational/types";
+
+export type PluginSuggester = (r: SceneReport) => { id: string; score: number; reason: SceneTag }[];
+export type PluginCommand = { id: string; label: string; run: () => void | Promise<void> };
+
+export type CineAIPlugin = {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  suggestFilters?: PluginSuggester;
+  onCapture?: (blob: Blob) => void | Promise<void>;
+  commands?: PluginCommand[];
+  setup?: () => void | (() => void);
+};
+
+type Entry = { plugin: CineAIPlugin; enabled: boolean; teardown?: () => void; error?: string };
+const KEY = "cineai:plugins:disabled";
+
+class PluginRegistry {
+  private entries = new Map<string, Entry>();
+  private listeners = new Set<() => void>();
+  private disabled: Set<string> = new Set(
+    typeof localStorage !== "undefined" ? JSON.parse(localStorage.getItem(KEY) || "[]") : [],
+  );
+
+  register(plugin: CineAIPlugin) {
+    if (this.entries.has(plugin.id)) return;
+    const entry: Entry = { plugin, enabled: !this.disabled.has(plugin.id) };
+    this.entries.set(plugin.id, entry);
+    if (entry.enabled) this.start(entry);
+    this.emit();
+  }
+
+  setEnabled(id: string, enabled: boolean) {
+    const e = this.entries.get(id);
+    if (!e || e.enabled === enabled) return;
+    e.enabled = enabled;
+    if (enabled) { this.disabled.delete(id); this.start(e); }
+    else { this.disabled.add(id); e.teardown?.(); e.teardown = undefined; }
+    try { localStorage.setItem(KEY, JSON.stringify([...this.disabled])); } catch { /* ignore */ }
+    this.emit();
+  }
+
+  private start(e: Entry) {
+    try { const t = e.plugin.setup?.(); if (typeof t === "function") e.teardown = t; e.error = undefined; }
+    catch (err) { e.error = String(err); e.enabled = false; }
+  }
+
+  list() { return [...this.entries.values()]; }
+  private active() { return this.list().filter((e) => e.enabled).map((e) => e.plugin); }
+  filterSuggesters() { return this.active().flatMap((p) => (p.suggestFilters ? [p.suggestFilters] : [])); }
+  commands() { return this.active().flatMap((p) => p.commands ?? []); }
+  async notifyCapture(blob: Blob) {
+    await Promise.allSettled(this.active().map((p) => p.onCapture?.(blob)));
+  }
+  subscribe(fn: () => void) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
+  private emit() { this.listeners.forEach((l) => l()); }
+}
+
+export const pluginRegistry = new PluginRegistry();
+
+// Built-in example plugin: boosts film looks for warm golden-hour scenes.
+pluginRegistry.register({
+  id: "builtin.golden-hour",
+  name: "الساعة الذهبية",
+  version: "1.0.0",
+  description: "يقترح أفلام دافئة عند غروب الشمس",
+  suggestFilters: (r) => ((r.tags.sunset ?? 0) > 0.3 ? [{ id: "portra", score: 0.95, reason: "sunset" }] : []),
+});
