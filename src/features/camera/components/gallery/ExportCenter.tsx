@@ -70,9 +70,7 @@ export function ExportCenter({ capture, onClose }: Props) {
           if (watermark.trim()) stamp(c, watermark.trim());
           blob = await encodeCanvas(c, { format, quality });
         } else {
-            blob = await encodeCanvas(img, { format, quality, maxWidth: maxWidth || undefined });
-          }
-        } else {
+
           blob = await (await fetch(capture.url)).blob();
         }
         report(0.85);
