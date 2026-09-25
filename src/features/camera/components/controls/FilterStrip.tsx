@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FILTERS, FILTER_CATEGORIES, getFiltersByCategory } from "../../constants/filters";
 import type { FilterCategory } from "../../types";
+import { useFilterRecommendations } from "../../engine/filters/recommender";
 
 type Props = {
   filterId: string;
@@ -15,9 +16,26 @@ export function FilterStrip({ filterId, intensity, category, onSelect, onCategor
   const [showIntensity, setShowIntensity] = useState(false);
   const list = getFiltersByCategory(category);
   const current = FILTERS.find((f) => f.id === filterId);
+  const suggestions = useFilterRecommendations().map((s) => FILTERS.find((f) => f.id === s.id)).filter(Boolean);
 
   return (
     <div className="z-20 bg-gradient-to-t from-black via-black/80 to-transparent px-2 pt-2">
+      {suggestions.length > 0 && (
+        <div className="mb-1.5 flex items-center gap-1.5 overflow-x-auto px-1 [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
+          <span className="whitespace-nowrap text-[10px] font-bold text-primary">✦ مقترح</span>
+          {suggestions.map((f) => (
+            <button
+              key={f!.id}
+              onClick={() => onSelect(f!.id)}
+              className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-[10px] font-bold transition ${
+                filterId === f!.id ? "border-primary bg-primary text-primary-foreground" : "border-primary/40 bg-primary/10 text-white/90"
+              }`}
+            >
+              {f!.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="mb-1.5 flex gap-1.5 overflow-x-auto px-1 [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
         {FILTER_CATEGORIES.map((c) => (
           <button
