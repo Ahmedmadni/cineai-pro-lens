@@ -1,5 +1,9 @@
-import { X, Download, Trash2, Video } from "lucide-react";
+import { useState } from "react";
+import { X, Download, Trash2, Video, Grid3X3, Info, Upload, Star } from "lucide-react";
 import type { Capture } from "../../types";
+import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
+import { MetadataInspector } from "./MetadataInspector";
+import { ExportCenter } from "./ExportCenter";
 
 type Props = {
   captures: Capture[];
@@ -8,20 +12,42 @@ type Props = {
   onSelect: (c: Capture) => void;
   onDelete: (id: string) => void;
   onDownload: (c: Capture) => void;
+  onOpenGrid?: () => void;
 };
 
-export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, onDownload }: Props) {
+export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, onDownload, onOpenGrid }: Props) {
+  const lib = useGalleryLibrary();
+  const [showMeta, setShowMeta] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const fav = lib.entry(current.id).favorite;
+
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black" dir="rtl">
       <div className="flex items-center justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))]">
-        <button onClick={onClose} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="إغلاق">
-          <X className="h-5 w-5" />
-        </button>
+        <div className="flex gap-2">
+          <button onClick={onClose} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="إغلاق">
+            <X className="h-5 w-5" />
+          </button>
+          {onOpenGrid && (
+            <button onClick={onOpenGrid} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="عرض الشبكة">
+              <Grid3X3 className="h-5 w-5" />
+            </button>
+          )}
+        </div>
         <div className="text-center">
           <p className="text-xs font-bold text-white/80">{current.filter}</p>
           <p className="text-[10px] text-white/40">{current.mode} · {new Date(current.createdAt).toLocaleTimeString()}</p>
         </div>
         <div className="flex gap-2">
+          <button onClick={() => lib.toggleFavorite(current.id)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="مفضلة">
+            <Star className={`h-5 w-5 ${fav ? "fill-primary text-primary" : ""}`} />
+          </button>
+          <button onClick={() => setShowMeta(true)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="التفاصيل">
+            <Info className="h-5 w-5" />
+          </button>
+          <button onClick={() => setShowExport(true)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="تصدير">
+            <Upload className="h-5 w-5" />
+          </button>
           <button onClick={() => onDownload(current)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="تنزيل">
             <Download className="h-5 w-5" />
           </button>
@@ -57,6 +83,9 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
           </button>
         ))}
       </div>
+
+      {showMeta && <MetadataInspector capture={current} onClose={() => setShowMeta(false)} />}
+      {showExport && <ExportCenter capture={current} onClose={() => setShowExport(false)} />}
     </div>
   );
 }

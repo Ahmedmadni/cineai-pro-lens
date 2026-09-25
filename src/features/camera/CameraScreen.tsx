@@ -67,6 +67,7 @@ import { ModePickerPanel } from "./components/panels/ModePickerPanel";
 import { SettingsSheet } from "./components/sheets/SettingsSheet";
 import { PresetsSheet } from "./components/sheets/PresetsSheet";
 import { GalleryViewer } from "./components/gallery/GalleryViewer";
+import { GalleryGrid } from "./components/gallery/GalleryGrid";
 import { LutPanel } from "./components/panels/LutPanel";
 import { StudioPanel } from "./components/panels/StudioPanel";
 import { DiagnosticsPanel } from "./components/overlays/DiagnosticsPanel";
@@ -91,6 +92,8 @@ export function CameraScreen() {
   const [facing, setFacing] = useState<Facing>("environment");
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [preview, setPreview] = useState<Capture | null>(null);
+  const [showGallery, setShowGallery] = useState(false);
+
   const [flashOverlay, setFlashOverlay] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -417,7 +420,7 @@ export function CameraScreen() {
   };
 
   // Auto-hide chrome after 3.5s inactivity. Always visible while a panel is open or recording.
-  const anyPanelOpen = !!activeTool || showSettings || showPresets || showAllModes || !!preview;
+  const anyPanelOpen = !!activeTool || showSettings || showPresets || showAllModes || !!preview || showGallery;
   const autoHide = useAutoHide(3500, !anyPanelOpen && !recording);
   const showChrome = autoHide.visible;
   const chromeCls = `transition-opacity duration-300 ${showChrome ? "opacity-100" : "opacity-0 pointer-events-none"}`;
@@ -466,7 +469,7 @@ export function CameraScreen() {
       },
       onSwipeRight: () => {
         autoHide.ping();
-        if (captures[0]) setPreview(captures[0]);
+        if (captures.length) setShowGallery(true);
       },
       onSwipeUp: () => {
         autoHide.ping();
@@ -512,6 +515,11 @@ export function CameraScreen() {
       setPreview(null);
       return true;
     }
+    if (showGallery) {
+      setShowGallery(false);
+      return true;
+    }
+
     if (showSettings) {
       setShowSettings(false);
       return true;
@@ -837,7 +845,7 @@ export function CameraScreen() {
             latest={captures[0]}
             onShutter={triggerShutter}
             onFlip={flipCamera}
-            onOpenGallery={() => captures[0] && setPreview(captures[0])}
+            onOpenGallery={() => (captures.length > 1 ? setShowGallery(true) : captures[0] && setPreview(captures[0]))}
             onPauseToggle={() => (paused ? resumeRec() : pauseRec())}
           />
         </div>
@@ -1027,6 +1035,14 @@ export function CameraScreen() {
           onSelect={setPreview}
           onDelete={removeCapture}
           onDownload={downloadCapture}
+          onOpenGrid={() => { setPreview(null); setShowGallery(true); }}
+        />
+      )}
+      {showGallery && (
+        <GalleryGrid
+          captures={captures}
+          onClose={() => setShowGallery(false)}
+          onOpen={(c) => { setShowGallery(false); setPreview(c); }}
         />
       )}
 
