@@ -515,6 +515,11 @@ export function CameraScreen() {
       setPreview(null);
       return true;
     }
+    if (showGallery) {
+      setShowGallery(false);
+      return true;
+    }
+
     if (showSettings) {
       setShowSettings(false);
       return true;
