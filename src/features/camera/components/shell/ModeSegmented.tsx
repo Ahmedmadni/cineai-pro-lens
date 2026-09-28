@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { MoreHorizontal } from "lucide-react";
 import { motion } from "framer-motion";
 import type { Mode } from "../../types";
 import { MODES } from "../../constants/modes";
@@ -19,6 +18,10 @@ type Props = {
   onOpenAll: () => void;
 };
 
+/**
+ * Samsung One UI style mode carousel: plain text labels, the active mode is
+ * amber with a small dot underneath; neighbours fade. No pill backgrounds.
+ */
 export function ModeSegmented({ mode, orientation, disabled, onChange, onOpenAll }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const isLandscape = orientation === "landscape";
@@ -38,8 +41,8 @@ export function ModeSegmented({ mode, orientation, disabled, onChange, onOpenAll
       ref={ref}
       className={
         isLandscape
-          ? "z-20 flex flex-col items-center gap-1.5 py-2"
-          : "z-20 mx-auto flex max-w-full items-center gap-1.5 overflow-x-auto px-3 py-2 [&::-webkit-scrollbar]:hidden"
+          ? "z-20 flex flex-col items-center gap-3 py-2"
+          : "z-20 mx-auto flex max-w-full items-center justify-center gap-5 overflow-x-auto px-6 py-1.5 [&::-webkit-scrollbar]:hidden"
       }
       style={{ scrollbarWidth: "none" }}
       dir="rtl"
@@ -54,18 +57,18 @@ export function ModeSegmented({ mode, orientation, disabled, onChange, onOpenAll
             onClick={() => handlePick(m)}
             whileTap={{ scale: 0.93 }}
             transition={springSnap}
-            className={`relative whitespace-nowrap rounded-full px-4 py-1.5 text-[12px] font-black uppercase tracking-wider ${
-              on ? "text-primary-foreground" : "text-white/65 hover:text-white"
+            className={`relative flex flex-col items-center whitespace-nowrap pb-1 text-[13px] font-bold tracking-wide transition-colors ${
+              on ? "text-amber-300" : "text-white/55 hover:text-white/85"
             }`}
           >
+            {LABEL[m]}
             {on && (
               <motion.span
-                layoutId="mode-pill"
-                className="absolute inset-0 rounded-full bg-primary shadow-[0_2px_18px_rgba(212,166,74,0.5)]"
+                layoutId="mode-dot"
+                className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-amber-300"
                 transition={{ type: "spring", stiffness: 480, damping: 32 }}
               />
             )}
-            <span className="relative">{LABEL[m]}</span>
           </motion.button>
         );
       })}
@@ -73,14 +76,12 @@ export function ModeSegmented({ mode, orientation, disabled, onChange, onOpenAll
         whileTap={{ scale: 0.93 }} transition={springSnap}
         data-mode={isPrimary ? "" : mode}
         onClick={() => { haptic("tap"); onOpenAll(); }}
-        className={`flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-bold ${
-          !isPrimary ? "bg-primary text-primary-foreground" : "glass-chip text-white/80"
+        className={`whitespace-nowrap pb-1 text-[13px] font-bold transition-colors ${
+          !isPrimary ? "text-amber-300" : "text-white/55 hover:text-white/85"
         }`}
       >
-        <MoreHorizontal className="h-4 w-4" />
         {!isPrimary ? (MODES.find((x) => x.id === mode)?.label ?? "المزيد") : "المزيد"}
       </motion.button>
     </div>
   );
 }
-
