@@ -102,6 +102,7 @@ export function CameraScreen() {
   const [flash, setFlash] = useState(false);
 
   const [activeTool, setActiveTool] = useState<ToolKey | null>(null);
+  const [showTools, setShowTools] = useState(false);
   const [showAllModes, setShowAllModes] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPresets, setShowPresets] = useState(false);
@@ -824,11 +825,49 @@ export function CameraScreen() {
             </div>
           ) : null}
 
-          <ToolDock
-            orientation={orientation}
-            active={activeTool}
-            onOpen={(k) => setActiveTool((cur) => (cur === k ? null : k))}
-          />
+          {/* Zoom preset chips — Samsung-style 1x/2x/3x quick switcher */}
+          {!isLandscape && caps.zoom && caps.zoom.max > 1 && !recording && (
+            <div className="mb-1 flex items-center justify-center gap-2" dir="ltr">
+              {[1, 2, 3]
+                .filter((z) => z <= (caps.zoom?.max ?? 1))
+                .map((z) => {
+                  const on = Math.abs(zoom - z) < 0.25;
+                  return (
+                    <button
+                      key={z}
+                      onClick={() => { haptic("select"); setZoom(z); }}
+                      aria-pressed={on}
+                      className={`grid h-8 min-w-8 place-items-center rounded-full px-1.5 text-[11px] font-bold backdrop-blur transition active:scale-90 ${
+                        on ? "bg-amber-300 text-black" : "bg-black/40 text-white/85"
+                      }`}
+                    >
+                      {z}x
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+
+          {/* Tool dock collapses behind a handle to keep the viewfinder clean */}
+          <div className="flex justify-center">
+            <button
+              onClick={() => { haptic("tap"); setShowTools((v) => !v); }}
+              aria-expanded={showTools || !!activeTool}
+              aria-label="أدوات"
+              className={`mb-0.5 rounded-full px-4 py-1 text-[11px] font-bold backdrop-blur transition active:scale-95 ${
+                showTools || activeTool ? "bg-amber-300/20 text-amber-300" : "bg-black/40 text-white/70"
+              }`}
+            >
+              أدوات {showTools || activeTool ? "▾" : "▴"}
+            </button>
+          </div>
+          {(showTools || activeTool) && (
+            <ToolDock
+              orientation={orientation}
+              active={activeTool}
+              onOpen={(k) => setActiveTool((cur) => (cur === k ? null : k))}
+            />
+          )}
           <ModeSegmented
             mode={settings.mode}
             orientation={orientation}
