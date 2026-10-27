@@ -1,6 +1,7 @@
 import { Mic, MicOff, SwitchCamera, Maximize2, Activity, Image, Volume2, Scan, ScanLine, AlertTriangle } from "lucide-react";
 import { Sheet, Section, Chips, Chip, Toggle } from "./Sheet";
 import { PluginsSection } from "./PluginsSection";
+import { PhotoCoachSection } from "./PhotoCoachSection";
 import { RESOLUTIONS, FPS_OPTIONS, BITRATE_OPTIONS, RATIOS, TIMER_OPTIONS } from "../../constants/specs";
 import type { Settings } from "../../hooks/useSettingsStore";
 
@@ -143,6 +144,7 @@ export function SettingsSheet({ onClose, settings, update, reset }: Props) {
         </div>
       </Section>
 
+      <PhotoCoachSection />
       <PluginsSection />
 
       <button onClick={reset} className="mt-2 w-full rounded-xl border border-white/15 bg-white/5 py-2.5 text-sm font-bold text-white/80">
