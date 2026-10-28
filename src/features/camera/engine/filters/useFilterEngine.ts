@@ -21,7 +21,6 @@ export function useFilterEngine({
   videoRef, canvasRef, enabled, params, mirror, split, lut, colorSpace, onFrame,
 }: Args) {
   const rendererRef = useRef<WebGLFilterRenderer | null>(null);
-  const rafRef = useRef<number | null>(null);
   const [supported, setSupported] = useState(true);
 
   const stateRef = useRef({ params, mirror, split, lut, colorSpace, onFrame });
@@ -36,23 +35,59 @@ export function useFilterEngine({
     rendererRef.current = r;
     setSupported(true);
 
-    const tick = () => {
+    let stopped = false;
+    let raf: number | null = null;
+    let frameCallback: number | null = null;
+    let frameVideo: HTMLVideoElement | null = null;
+    let lastTime = -1;
+
+    const schedule = () => {
+      if (stopped || document.hidden) return;
+      const video = videoRef.current;
+      if (video && typeof video.requestVideoFrameCallback === "function") {
+        frameVideo = video;
+        frameCallback = video.requestVideoFrameCallback(() => {
+          frameCallback = null;
+          tick(true);
+        });
+      } else {
+        raf = requestAnimationFrame(() => {
+          raf = null;
+          tick(false);
+        });
+      }
+    };
+    const cancel = () => {
+      if (raf !== null) cancelAnimationFrame(raf);
+      if (frameCallback !== null) frameVideo?.cancelVideoFrameCallback(frameCallback);
+      raf = null;
+      frameCallback = null;
+    };
+    const tick = (newFrame: boolean) => {
+      if (stopped || document.hidden) return;
       const video = videoRef.current;
       const s = stateRef.current;
-      if (video && video.videoWidth) {
+      if (video && video.readyState >= 2 && video.videoWidth && (newFrame || video.currentTime !== lastTime)) {
+        lastTime = video.currentTime;
         r.render(video, {
           params: s.params, mirror: s.mirror, split: s.split,
           lut: s.lut ?? null, colorSpace: s.colorSpace ?? "sRGB",
         });
         s.onFrame?.({ frameMs: r.lastFrameMs });
       }
-      rafRef.current = requestAnimationFrame(tick);
+      schedule();
     };
-    rafRef.current = requestAnimationFrame(tick);
+    const onVisibility = () => {
+      cancel();
+      if (!document.hidden) { lastTime = -1; schedule(); }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
 
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
+      stopped = true;
+      cancel();
+      document.removeEventListener("visibilitychange", onVisibility);
       r.dispose();
       rendererRef.current = null;
     };

@@ -3,15 +3,23 @@ import { useServerFn } from "@tanstack/react-start";
 import { Camera, Upload, Sparkles, Loader2 } from "lucide-react";
 import { Section } from "./Sheet";
 import { analyzePhoto } from "@/lib/photoCoach.functions";
+import { Button } from "@/components/ui/button";
 
 async function toDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new Error("اختر ملف صورة صالحًا");
   const bmp = await createImageBitmap(file);
+  try {
   const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
   const c = document.createElement("canvas");
   c.width = Math.round(bmp.width * scale);
   c.height = Math.round(bmp.height * scale);
-  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+  const ctx = c.getContext("2d");
+  if (!ctx) throw new Error("تعذر تجهيز الصورة");
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", 0.85);
+  } finally {
+    bmp.close();
+  }
 }
 
 export function PhotoCoachSection() {
@@ -22,9 +30,11 @@ export function PhotoCoachSection() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const processingRef = useRef(false);
 
   const onFile = async (f?: File) => {
-    if (!f) return;
+    if (!f || processingRef.current) return;
+    processingRef.current = true;
     setError(null);
     setResult(null);
     setBusy(true);
@@ -34,36 +44,37 @@ export function PhotoCoachSection() {
       const r = await analyze({ data: { image: url } });
       if ("error" in r && r.error) setError(r.error);
       else if ("text" in r) setResult(r.text ?? "");
-    } catch {
-      setError("تعذر تحليل الصورة");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "تعذر تحليل الصورة");
     } finally {
+      processingRef.current = false;
       setBusy(false);
     }
   };
 
   return (
     <Section title="مدرب الصور بالذكاء الاصطناعي">
-      <p className="mb-3 text-xs text-white/60">التقط أو ارفع صورة لتقييم التكوين والإضاءة والتركيز مع نصائح للتحسين.</p>
+      <p className="mb-3 text-xs text-muted-foreground">تُرسل الصورة للتحليل عبر الإنترنت فقط عند اختيارها.</p>
       <div className="flex gap-2">
-        <button disabled={busy} onClick={() => captureRef.current?.click()} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 py-2.5 text-sm">
+        <Button variant="secondary" disabled={busy} onClick={() => captureRef.current?.click()} className="h-10 flex-1">
           <Camera className="h-4 w-4" /> التقاط
-        </button>
-        <button disabled={busy} onClick={() => uploadRef.current?.click()} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 py-2.5 text-sm">
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={() => uploadRef.current?.click()} className="h-10 flex-1">
           <Upload className="h-4 w-4" /> رفع
-        </button>
+        </Button>
       </div>
       <input ref={captureRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
       <input ref={uploadRef} type="file" accept="image/*" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
-      {img && <img src={img} alt="الصورة المحللة" className="mt-3 max-h-56 w-full rounded-xl object-contain bg-black" />}
+      {img && <img src={img} alt="الصورة المحللة" className="mt-3 max-h-56 w-full rounded-md object-contain bg-background" />}
       {busy && (
-        <div className="mt-3 flex items-center gap-2 text-sm text-amber-400">
-          <Loader2 className="h-4 w-4 animate-spin" /> جارٍ التحليل…
+        <div role="status" className="mt-3 flex items-center gap-2 text-sm text-primary">
+          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> جارٍ التحليل…
         </div>
       )}
-      {error && <div className="mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-300">{error}</div>}
+      {error && <div role="alert" className="mt-3 rounded-md bg-destructive/15 p-3 text-sm text-destructive">{error}</div>}
       {result && (
-        <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm leading-7 whitespace-pre-wrap">
-          <div className="mb-1 flex items-center gap-1 font-bold text-amber-400"><Sparkles className="h-4 w-4" /> التقييم</div>
+        <div aria-live="polite" className="mt-3 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm leading-7 whitespace-pre-wrap break-words">
+          <div className="mb-1 flex items-center gap-1 font-bold text-primary"><Sparkles className="h-4 w-4" /> التقييم</div>
           {result}
         </div>
       )}

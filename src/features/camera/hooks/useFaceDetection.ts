@@ -43,6 +43,7 @@ export function useFaceDetection(
     setSupported(true);
 
     let cancelled = false;
+    let inFlight = false;
     const detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 4 });
     if (!canvasRef.current) canvasRef.current = document.createElement("canvas");
     const canvas = canvasRef.current;
@@ -51,8 +52,10 @@ export function useFaceDetection(
     if (!ctx) return;
 
     const tick = async () => {
+      if (cancelled || inFlight || document.hidden) return;
       const v = videoRef.current;
-      if (!v || !v.videoWidth) return;
+      if (!v || !v.videoWidth || v.readyState < 2) return;
+      inFlight = true;
       const vw = v.videoWidth, vh = v.videoHeight;
       canvas.width = 320;
       canvas.height = Math.round((vh / vw) * 320);
@@ -78,6 +81,8 @@ export function useFaceDetection(
         setFaces(normalized);
       } catch {
         /* swallow per-frame errors */
+      } finally {
+        inFlight = false;
       }
     };
 

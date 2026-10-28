@@ -8,3 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Schedule GPU preview work on decoded video frames when supported; suspend it in hidden documents to avoid duplicate rendering and background battery use.
+- Keep face detection single-flight and discard completed detections after teardown to prevent contention and stale updates.
+- Prepare photo-coach uploads in the browser, close decoded bitmaps after conversion, and send only the resized image to the server function to release image memory promptly.
