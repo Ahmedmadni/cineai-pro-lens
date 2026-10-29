@@ -1,4 +1,5 @@
-import { Sparkles, Settings as SettingsIcon, Image as ImageIcon, Timer, Zap, ZapOff, Grid3x3, Compass } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Puzzle, Sparkles, Settings as SettingsIcon, Image as ImageIcon, Timer, Zap, ZapOff, Grid3x3, Compass } from "lucide-react";
 import type { ResolutionKey } from "../../types";
 import { RESOLUTIONS, TIMER_OPTIONS } from "../../constants/specs";
 
@@ -42,6 +43,7 @@ export function ProTopBar(p: Props) {
       <div className={`flex items-center gap-1 ${isLandscape ? "flex-col" : ""}`}>
         <Btn onClick={p.onOpenSettings} label="إعدادات"><SettingsIcon className="h-5 w-5" /></Btn>
         <Btn onClick={p.onOpenPresets} label="إعدادات محفوظة"><ImageIcon className="h-5 w-5" /></Btn>
+        <Link to="/plugins" aria-label="الإضافات" className="grid h-9 w-9 place-items-center rounded-full text-white/90 transition hover:bg-white/10 active:scale-90"><Puzzle className="h-5 w-5" /></Link>
       </div>
 
       {/* Center status */}

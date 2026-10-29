@@ -1,5 +1,6 @@
 // Wave C4 — Plugin architecture. Plugins extend the app without touching core
 // code: they can contribute filter suggesters, pipeline hooks and commands.
+import goldenHourImg from "@/assets/plugin-golden-hour.jpg";
 import type { SceneReport, SceneTag } from "../computational/types";
 
 export type PluginSuggester = (r: SceneReport) => { id: string; score: number; reason: SceneTag }[];
@@ -10,6 +11,8 @@ export type CineAIPlugin = {
   name: string;
   version: string;
   description?: string;
+  image?: string;
+  author?: string;
   suggestFilters?: PluginSuggester;
   onCapture?: (blob: Blob) => void | Promise<void>;
   commands?: PluginCommand[];
@@ -67,6 +70,8 @@ pluginRegistry.register({
   id: "builtin.golden-hour",
   name: "الساعة الذهبية",
   version: "1.0.0",
-  description: "يقترح أفلام دافئة عند غروب الشمس",
+  description: "يكتشف مشاهد الغروب ويقترح أفلامًا دافئة مثل Portra لإبراز الضوء الذهبي.",
+  image: goldenHourImg,
+  author: "CineAI",
   suggestFilters: (r) => ((r.tags.sunset ?? 0) > 0.3 ? [{ id: "portra", score: 0.95, reason: "sunset" }] : []),
 });
