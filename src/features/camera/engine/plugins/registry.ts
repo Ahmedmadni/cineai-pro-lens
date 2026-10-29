@@ -1,6 +1,7 @@
 // Wave C4 — Plugin architecture. Plugins extend the app without touching core
 // code: they can contribute filter suggesters, pipeline hooks and commands.
 import goldenHourImg from "@/assets/plugin-golden-hour.jpg";
+import nightContrastImg from "@/assets/plugin-night-contrast.jpg";
 import type { SceneReport, SceneTag } from "../computational/types";
 
 export type PluginSuggester = (r: SceneReport) => { id: string; score: number; reason: SceneTag }[];
@@ -74,4 +75,20 @@ pluginRegistry.register({
   image: goldenHourImg,
   author: "CineAI",
   suggestFilters: (r) => ((r.tags.sunset ?? 0) > 0.3 ? [{ id: "portra", score: 0.95, reason: "sunset" }] : []),
+});
+
+// Demo plugin #2: high-contrast night look for dark scenes.
+pluginRegistry.register({
+  id: "builtin.night-contrast",
+  name: "ليل بتباين عالٍ",
+  version: "1.0.0",
+  description: "عند التصوير في الإضاءة المنخفضة يقترح مظهرًا ليليًا دراميًا بأسود عميق وتباين قوي (نوار وAI ليلي).",
+  image: nightContrastImg,
+  author: "CineAI",
+  suggestFilters: (r) => {
+    const night = Math.max(r.tags.night ?? 0, r.lowLight ? 0.6 : 0);
+    return night > 0.3
+      ? [{ id: "noir", score: 0.97, reason: "night" }, { id: "ai-night", score: 0.9, reason: "night" }]
+      : [];
+  },
 });
