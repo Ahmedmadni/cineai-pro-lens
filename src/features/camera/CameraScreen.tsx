@@ -28,6 +28,7 @@ import { saveMedia, useAndroidBackButton, useImmersiveChrome } from "@/features/
 import { ProTopBar } from "./components/shell/ProTopBar";
 import { ToolDock, type ToolKey } from "./components/shell/ToolDock";
 import { ModeSegmented } from "./components/shell/ModeSegmented";
+import { SmartFilterChips } from "./components/controls/SmartFilterChips";
 import { CaptureRow } from "./components/shell/CaptureRow";
 
 import { GridOverlay } from "./components/overlays/GridOverlay";
@@ -824,6 +825,11 @@ export function CameraScreen() {
               />
             </div>
           ) : null}
+
+          {/* Live smart filter suggestions (scene + time/place) */}
+          {!isLandscape && !recording && !activeTool && (
+            <SmartFilterChips filterId={settings.filterId} onSelect={(id) => { haptic("select"); update("filterId", id); }} />
+          )}
 
           {/* Zoom preset chips — Samsung-style 1x/2x/3x quick switcher */}
           {!isLandscape && caps.zoom && caps.zoom.max > 1 && !recording && (

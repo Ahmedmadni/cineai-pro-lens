@@ -16,7 +16,7 @@ export function FilterStrip({ filterId, intensity, category, onSelect, onCategor
   const [showIntensity, setShowIntensity] = useState(false);
   const list = getFiltersByCategory(category);
   const current = FILTERS.find((f) => f.id === filterId);
-  const suggestions = useFilterRecommendations().map((s) => FILTERS.find((f) => f.id === s.id)).filter(Boolean);
+  const suggestions = useFilterRecommendations().list.map((s) => FILTERS.find((f) => f.id === s.id)).filter(Boolean);
 
   return (
     <div className="z-20 bg-gradient-to-t from-black via-black/80 to-transparent px-2 pt-2">
