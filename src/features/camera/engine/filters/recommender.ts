@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { analyzeScene } from "../computational/sceneClassifier";
 import type { SceneReport, SceneTag } from "../computational/types";
 import { pluginRegistry } from "../plugins/registry";
+import { getShootContext, primeLocation, PHASE_FILTERS, PHASE_LABEL, SEASON_FILTERS, type ShootContext } from "./context";
 
 const TAG_FILTERS: Record<SceneTag, string[]> = {
   sky: ["ocean", "ai-hdr", "fuji"],
@@ -19,18 +20,30 @@ const TAG_FILTERS: Record<SceneTag, string[]> = {
   unknown: ["hollywood", "kodak", "ai-enhance"],
 };
 
-export type FilterSuggestion = { id: string; score: number; reason: SceneTag };
+export type FilterSuggestion = { id: string; score: number; reason: SceneTag; why?: string };
 
-export function recommendFilters(report: SceneReport, max = 4): FilterSuggestion[] {
+const TAG_LABEL: Record<SceneTag, string> = {
+  sky: "سماء", skin: "بشرة", portrait: "وجه", food: "طعام", animal: "حيوان", plant: "نبات",
+  document: "مستند", car: "سيارة", building: "مبنى", sunset: "غروب", night: "ظلام", unknown: "عام",
+};
+
+export function recommendFilters(report: SceneReport, max = 4, ctx?: ShootContext): FilterSuggestion[] {
   const scores = new Map<string, FilterSuggestion>();
-  const add = (id: string, score: number, reason: SceneTag) => {
+  const add = (id: string, score: number, reason: SceneTag, why = TAG_LABEL[reason]) => {
     const prev = scores.get(id);
-    if (!prev || prev.score < score) scores.set(id, { id, score, reason });
+    if (!prev || prev.score < score) scores.set(id, { id, score, reason, why });
+    else if (prev && why !== prev.why) prev.score = Math.min(1, prev.score + 0.08); // agreement bonus
   };
   const tags = Object.entries(report.tags) as [SceneTag, number][];
   tags.forEach(([tag, conf]) => TAG_FILTERS[tag]?.forEach((id, i) => add(id, conf * (1 - i * 0.15), tag)));
   if (report.lowLight) TAG_FILTERS.night.forEach((id, i) => add(id, 0.9 - i * 0.1, "night"));
   if (report.faces > 0) TAG_FILTERS.portrait.forEach((id, i) => add(id, 0.85 - i * 0.1, "portrait"));
+  if (ctx) {
+    const reason: SceneTag = ctx.phase === "night" ? "night" : ctx.phase.startsWith("golden") ? "sunset" : "sky";
+    const w = report.lowLight && ctx.phase !== "night" ? 0.5 : 0.75; // indoors/dark: trust the scene more
+    PHASE_FILTERS[ctx.phase].forEach((id, i) => add(id, w - i * 0.1, reason, PHASE_LABEL[ctx.phase]));
+    add(SEASON_FILTERS[ctx.season], 0.45, "unknown", "الموسم");
+  }
   pluginRegistry.filterSuggesters().forEach((s) => s(report).forEach((x) => add(x.id, x.score, x.reason)));
   if (scores.size === 0) TAG_FILTERS.unknown.forEach((id, i) => add(id, 0.3 - i * 0.05, "unknown"));
   return [...scores.values()].sort((a, b) => b.score - a.score).slice(0, max);
@@ -39,20 +52,27 @@ export function recommendFilters(report: SceneReport, max = 4): FilterSuggestion
 /** Samples the live preview every `intervalMs` at low resolution. */
 export function useFilterRecommendations(enabled = true, intervalMs = 3000) {
   const [list, setList] = useState<FilterSuggestion[]>([]);
+  const [ctx, setCtx] = useState<ShootContext | null>(null);
   useEffect(() => {
     if (!enabled || typeof document === "undefined") return;
     const canvas = document.createElement("canvas");
     canvas.width = 96; canvas.height = 128;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     let last = "";
+    let lastCtx = "";
+    primeLocation();
     const tick = () => {
       if (document.hidden || !ctx) return;
-      const v = document.querySelector("video");
+      const videos = [...document.querySelectorAll("video")] as HTMLVideoElement[];
+      const v = videos.find((x) => x.readyState >= 2 && x.videoWidth > 0);
       if (!v || v.readyState < 2 || !v.videoWidth) return;
       try {
         ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        const next = recommendFilters(analyzeScene(ctx.getImageData(0, 0, canvas.width, canvas.height)));
-        const key = next.map((n) => n.id).join(",");
+        const sc = getShootContext();
+        const ck = `${sc.phase}|${sc.season}|${sc.usingLocation}`;
+        if (ck !== lastCtx) { lastCtx = ck; setCtx(sc); }
+        const next = recommendFilters(analyzeScene(ctx.getImageData(0, 0, canvas.width, canvas.height)), 4, sc);
+        const key = next.map((n) => n.id + n.why).join(",");
         if (key !== last) { last = key; setList(next); }
       } catch { /* tainted or not ready */ }
     };
@@ -60,5 +80,5 @@ export function useFilterRecommendations(enabled = true, intervalMs = 3000) {
     const t = window.setInterval(tick, intervalMs);
     return () => window.clearInterval(t);
   }, [enabled, intervalMs]);
-  return list;
+  return { list, ctx };
 }
