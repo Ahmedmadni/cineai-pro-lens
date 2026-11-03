@@ -3,6 +3,8 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
+    branches:
+      - "**"
     tags:
       - "v*"
 
@@ -30,7 +32,7 @@ jobs:
         run: bun run android:sync
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
+        run: bash ./gradlew assembleDebug --no-daemon
         working-directory: android
 
       - name: Upload APK
@@ -38,3 +40,4 @@ jobs:
         with:
           name: cineai-camera-pro-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

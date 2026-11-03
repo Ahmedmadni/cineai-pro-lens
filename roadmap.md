@@ -1,5 +1,9 @@
 # Remaining development
 
+- [x] Configure Android APK workflow to run automatically on branch updates.
+- [ ] Connect GitHub and execute the workflow; requires the project owner's Git connection.
+- [ ] Download and install the generated APK, then verify camera capture and day/night recommendations; requires a successful GitHub run and a physical Android device.
+
 - [x] Avoid duplicate GPU preview frames and background rendering; browser check confirmed zero draws after video pause.
 - [x] Prevent overlapping face detections and stale results with an in-flight guard and teardown check.
 - [x] Harden photo coach image preparation and verify its upload flow with a real AI Gateway assessment.

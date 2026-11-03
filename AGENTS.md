@@ -12,3 +12,4 @@
 - Schedule GPU preview work on decoded video frames when supported; suspend it in hidden documents to avoid duplicate rendering and background battery use.
 - Keep face detection single-flight and discard completed detections after teardown to prevent contention and stale updates.
 - Prepare photo-coach uploads in the browser, close decoded bitmaps after conversion, and send only the resized image to the server function to release image memory promptly.
+- Build the debug Android APK through GitHub Actions on branch pushes and expose it as a required artifact so synced updates produce an installable test package.
