@@ -38,7 +38,7 @@ export function ProTopBar(p: Props) {
     <div
       aria-label="إعدادات التصوير السريعة"
       className={`pointer-events-auto z-30 ${
-        isLandscape ? "flex flex-col items-center gap-2 px-2 py-[max(0.75rem,var(--safe-top))]" : "mx-auto grid w-full max-w-lg grid-cols-4 place-items-center gap-x-1 gap-y-1 px-[max(0.75rem,var(--safe-left),var(--safe-right))] pt-[calc(var(--safe-top)+0.5rem)] pb-2"
+        isLandscape ? "grid grid-cols-2 place-items-center gap-1 px-[max(0.5rem,var(--safe-right))] py-[max(0.75rem,var(--safe-top))]" : "mx-auto grid w-full max-w-lg grid-cols-4 place-items-center gap-x-1 gap-y-1 px-[max(0.75rem,var(--safe-left),var(--safe-right))] pt-[calc(var(--safe-top)+0.5rem)] pb-2"
       }`}
     >
       {/* Leading: settings gear (Samsung puts it top-corner) */}
