@@ -35,6 +35,9 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-ring-offset-background: var(--background);
+  --color-camera-background: var(--camera-background);
+  --color-camera-foreground: var(--camera-foreground);
+  --color-camera-control: var(--camera-control);
 
   --font-display: "Cairo", "Inter", system-ui, sans-serif;
   --font-sans: "Cairo", "Inter", system-ui, sans-serif;
@@ -42,6 +45,9 @@
 
 :root {
   --radius: 1rem;
+  --camera-background: oklch(0.08 0 0);
+  --camera-foreground: oklch(0.98 0 0);
+  --camera-control: oklch(0.98 0 0 / 12%);
 
   /* Dark luxury cinematic palette */
   --background: oklch(0.16 0.012 250);

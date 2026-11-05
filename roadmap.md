@@ -1,5 +1,7 @@
 # Remaining development
 
+- [ ] Coordinate Android camera top controls and one-handed shutter sizing; verify phone and landscape layouts.
+
 - [x] Configure Android APK workflow to run automatically on branch updates.
 - [ ] Connect GitHub and execute the workflow; requires the project owner's Git connection.
 - [ ] Download and install the generated APK, then verify camera capture and day/night recommendations; requires a successful GitHub run and a physical Android device.

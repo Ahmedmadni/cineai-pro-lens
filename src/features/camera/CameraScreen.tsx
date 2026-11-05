@@ -734,7 +734,7 @@ export function CameraScreen() {
         className={`pointer-events-none absolute z-30 ${chromeCls} ${
           isLandscape
             ? "inset-y-0 right-0 flex items-center"
-            : "inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent"
+            : "inset-x-0 top-0 bg-gradient-to-b from-camera-background/90 via-camera-background/65 to-transparent"
         }`}
       >
         <div className="pointer-events-auto w-full">
@@ -766,7 +766,7 @@ export function CameraScreen() {
         className={`pointer-events-none absolute z-30 ${chromeCls} ${
           isLandscape
             ? "inset-y-0 left-0 flex flex-col justify-center"
-            : "inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+            : "inset-x-0 bottom-0 bg-gradient-to-t from-camera-background via-camera-background/70 to-transparent"
         }`}
       >
         <div className="pointer-events-auto">
@@ -899,7 +899,7 @@ export function CameraScreen() {
       {/* ============ SCENE ASSISTANT TOAST ============ */}
       <div
         className={`pointer-events-none absolute z-40 ${
-          isLandscape ? "left-24 top-4" : "inset-x-0 top-16 flex justify-center"
+          isLandscape ? "left-24 top-4" : "inset-x-0 top-[calc(var(--safe-top)+7.5rem)] flex justify-center"
         }`}
       >
         <SceneAssistantToast
