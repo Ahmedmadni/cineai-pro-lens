@@ -41,7 +41,7 @@ export function ModeSegmented({ mode, orientation, disabled, onChange, onOpenAll
       ref={ref}
       className={
         isLandscape
-          ? "z-20 flex flex-col items-center gap-3 py-2"
+          ? "z-20 mx-auto flex w-64 items-center gap-4 overflow-x-auto px-3 py-2 [&::-webkit-scrollbar]:hidden"
           : "z-20 mx-auto flex max-w-full items-center justify-center gap-5 overflow-x-auto px-6 py-1.5 [&::-webkit-scrollbar]:hidden"
       }
       style={{ scrollbarWidth: "none" }}
