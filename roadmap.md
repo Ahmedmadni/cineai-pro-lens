@@ -1,6 +1,6 @@
 # Remaining development
 
-- [ ] Coordinate Android camera top controls and one-handed shutter sizing; verify phone and landscape layouts.
+- [x] Coordinate Android camera top controls and one-handed shutter sizing; verified phone sizes and landscape with a browser test camera, including capture and settings.
 
 - [x] Configure Android APK workflow to run automatically on branch updates.
 - [ ] Connect GitHub and execute the workflow; requires the project owner's Git connection.
