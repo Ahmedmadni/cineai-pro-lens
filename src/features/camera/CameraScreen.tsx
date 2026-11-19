@@ -770,7 +770,7 @@ export function CameraScreen() {
             : "inset-x-0 bottom-0 bg-gradient-to-t from-camera-background via-camera-background/70 to-transparent"
         }`}
       >
-        <div className="pointer-events-auto">
+        <div className={`pointer-events-auto ${isLandscape ? "" : "mx-auto w-full max-w-[var(--camera-chrome-width)]"}`}>
           {/* Recording HUD replaces the contextual HUD while capturing video */}
           {recording && isVideo ? (
             <div className={`mb-2 flex ${isLandscape ? "justify-start pl-2" : "justify-center"}`}>
@@ -900,7 +900,7 @@ export function CameraScreen() {
       {/* ============ SCENE ASSISTANT TOAST ============ */}
       <div
         className={`pointer-events-none absolute z-40 ${
-          isLandscape ? "left-24 top-4" : "inset-x-0 top-[calc(var(--safe-top)+7.5rem)] flex justify-center"
+          isLandscape ? "left-24 top-4" : "inset-x-0 top-[calc(var(--safe-top)+8.5rem)] flex justify-center"
         }`}
       >
         <SceneAssistantToast

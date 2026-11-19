@@ -39,14 +39,14 @@ export function CaptureRow(p: Props) {
       className={
         isLandscape
           ? "relative z-20 flex flex-col items-center justify-between gap-5 px-[max(1rem,var(--safe-left))] py-4"
-          : "relative z-20 mx-auto grid w-full max-w-md grid-cols-[1fr_88px_1fr] items-center justify-items-center gap-4 px-[max(1.25rem,var(--safe-left),var(--safe-right))] pb-[calc(var(--safe-bottom)+1.25rem)] pt-3"
+          : "relative z-20 mx-auto grid w-full max-w-[var(--camera-chrome-width)] grid-cols-[1fr_var(--camera-shutter-size)_1fr] items-center justify-items-center gap-4 px-[max(1.5rem,var(--safe-left),var(--safe-right))] pb-[calc(var(--safe-bottom)+1.5rem)] pt-5"
       }
     >
       <MotionButton variant="camera" size="icon"
         whileTap={{ scale: 0.92 }} transition={springSnap}
         onClick={() => { haptic("tap"); p.onOpenGallery(); }}
         aria-label="المعرض"
-        className="h-12 w-12 overflow-hidden rounded-lg border border-camera-foreground/25 bg-camera-control p-0 [&_svg]:size-6"
+        className="h-14 w-14 overflow-hidden rounded-lg border border-camera-foreground/25 bg-camera-control p-0 [&_svg]:size-6"
       >
         {p.latest ? (
           p.latest.type === "photo"
@@ -73,7 +73,7 @@ export function CaptureRow(p: Props) {
           onClick={onShutter}
           disabled={p.busy}
           aria-label={isVideo ? (p.recording ? "إيقاف التسجيل" : "بدء التسجيل") : "التقاط"}
-          className="relative h-[88px] w-[88px] shrink-0 rounded-full border-4 border-camera-foreground p-0 disabled:opacity-50 [&_svg]:size-7"
+          className="relative h-[var(--camera-shutter-size)] w-[var(--camera-shutter-size)] shrink-0 rounded-full border-4 border-camera-foreground p-0 disabled:opacity-50 [&_svg]:size-7"
         >
           {isVideo ? (
             p.recording
@@ -89,7 +89,7 @@ export function CaptureRow(p: Props) {
         whileTap={{ scale: 0.9, rotate: 180 }} transition={springSnap}
         onClick={() => { haptic("select"); p.onFlip(); }}
         aria-label="قلب الكاميرا"
-        className="h-12 w-12 rounded-full bg-camera-control p-0 backdrop-blur [&_svg]:size-6"
+        className="h-14 w-14 rounded-full bg-camera-control p-0 backdrop-blur [&_svg]:size-6"
       >
         <SwitchCamera />
       </MotionButton>
