@@ -1,5 +1,7 @@
 # Remaining development
 
+- [x] Improve raw-camera light analysis, face-aware recommendations and longitude-based solar phase; nine tests pass and phone preview verifies day/night selection and capture. Real Android face accuracy remains device-only.
+
 - [x] Verify day/night labels and filter suggestions at 10:00 and 22:00 in phone browser preview; physical Android checks still require a device.
 - [x] Restore plugin preferences after hydration to avoid camera-opening storage errors.
 

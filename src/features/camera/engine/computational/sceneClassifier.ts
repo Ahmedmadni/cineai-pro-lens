@@ -8,6 +8,7 @@ export function analyzeScene(img: ImageData, faces = 0, motion = 0): SceneReport
   const tags: Partial<Record<SceneTag, number>> = {};
   let skyish = 0, skinish = 0, greenish = 0, warmSunset = 0;
   let sumLuma = 0, samples = 0, bright = 0, dark = 0;
+  const histogram = new Uint32Array(256);
 
   const topBand = Math.floor(h * 0.35);
   for (let y = 0; y < h; y += 4) {
@@ -16,6 +17,7 @@ export function analyzeScene(img: ImageData, faces = 0, motion = 0): SceneReport
       const r = data[i], g = data[i + 1], b = data[i + 2];
       const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       sumLuma += l; samples++;
+      histogram[Math.round(l)]++;
       if (l > 235) bright++;
       if (l < 20) dark++;
       // Sky: blue-dominant in top third
@@ -28,8 +30,16 @@ export function analyzeScene(img: ImageData, faces = 0, motion = 0): SceneReport
       if (y > h * 0.4 && r > 180 && g > 100 && b < 120) warmSunset++;
     }
   }
+  if (!samples) return { primary: "unknown", tags: {}, lowLight: false, highContrast: false, motion, faces };
   const meanLuma = sumLuma / samples;
-  const lowLight = meanLuma < 55;
+  let cumulative = 0, median = 0, shadowFraction = 0;
+  for (let i = 0; i < histogram.length; i++) {
+    cumulative += histogram[i];
+    if (i === 64) shadowFraction = cumulative / samples;
+    if (cumulative < samples / 2) median = i + 1;
+  }
+  // Small lamps must not hide a dark scene; a black subject alone is not night.
+  const lowLight = median < 48 && shadowFraction > 0.65 && meanLuma < 85;
   const highContrast = (bright + dark) / samples > 0.14;
 
   const totalTop = ((topBand / 4) * (w / 4));
@@ -37,7 +47,7 @@ export function analyzeScene(img: ImageData, faces = 0, motion = 0): SceneReport
   tags.skin = Math.min(1, skinish / samples * 6);
   tags.plant = Math.min(1, greenish / samples * 3);
   tags.sunset = Math.min(1, warmSunset / samples * 8);
-  if (lowLight) tags.night = 1 - meanLuma / 55;
+  if (lowLight) tags.night = Math.max(0.4, 1 - median / 80);
   if (faces > 0) tags.portrait = Math.min(1, 0.4 + faces * 0.3);
 
   let primary: SceneTag = "unknown";

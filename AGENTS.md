@@ -15,3 +15,4 @@
 - Build the debug Android APK through GitHub Actions on branch pushes and expose it as a required artifact so synced updates produce an installable test package.
 - Use semantic camera tokens and the shared camera Button variant for camera chrome; keep portrait quick controls in a four-column grid and the shutter in a centered fixed grid track to prevent crowding and recording-state shifts.
 - Restore plugin preferences from the root hydration effect, never during registry module evaluation, so SSR does not access browser storage.
+- Analyze the tagged raw camera video at its native aspect ratio and pass actual face detections into recommendations; filtered previews and gallery videos must not drive scene classification.

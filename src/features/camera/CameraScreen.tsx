@@ -192,7 +192,7 @@ export function CameraScreen() {
   const qr = useQrScanner(videoRef, settings.mode === "qr" && ready);
 
   const wantFaces = settings.faceDetection && ["portrait", "beauty"].includes(settings.mode);
-  const faces = useFaceDetection(videoRef, wantFaces && ready, 4);
+  const faces = useFaceDetection(videoRef, settings.faceDetection && ready, 2);
   const wantDocEdges = settings.docEdges && settings.mode === "doc";
   const docEdges = useDocumentEdges(videoRef, wantDocEdges && ready, 3);
   const mirroredPreview = facing === "user" && settings.mirror;
@@ -561,6 +561,7 @@ export function CameraScreen() {
       <div ref={previewRef} className="absolute inset-0 z-0 bg-black" {...gestureBind()}>
         <video
           ref={videoRef}
+          data-camera-preview
           playsInline
           muted
           autoPlay
@@ -828,7 +829,7 @@ export function CameraScreen() {
 
           {/* Live smart filter suggestions (scene + time/place) */}
           {!isLandscape && !recording && !activeTool && (
-            <SmartFilterChips filterId={settings.filterId} onSelect={(id) => { haptic("select"); update("filterId", id); }} />
+            <SmartFilterChips videoRef={videoRef} faceCount={faces.faces.length} filterId={settings.filterId} onSelect={(id) => { haptic("select"); update("filterId", id); }} />
           )}
 
           {/* Zoom preset chips — Samsung-style 1x/2x/3x quick switcher */}

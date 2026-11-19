@@ -86,10 +86,15 @@ export function seasonOf(month: number, lat = 30): Season {
   return ({ winter: "summer", summer: "winter", spring: "autumn", autumn: "spring" } as const)[v];
 }
 
+export function solarMorning(now: Date, lon: number): boolean {
+  const solarHour = ((now.getUTCHours() + now.getUTCMinutes() / 60 + lon / 15) % 24 + 24) % 24;
+  return solarHour < 12;
+}
+
 export function getShootContext(now = new Date()): ShootContext {
   if (coords) {
     const elev = sunElevation(now, coords.lat, coords.lon);
-    return { phase: phaseFromElevation(elev, now.getHours() < 12), season: seasonOf(now.getMonth(), coords.lat), usingLocation: true };
+    return { phase: phaseFromElevation(elev, solarMorning(now, coords.lon)), season: seasonOf(now.getMonth(), coords.lat), usingLocation: true };
   }
   return { phase: phaseFromHour(now.getHours()), season: seasonOf(now.getMonth()), usingLocation: false };
 }
