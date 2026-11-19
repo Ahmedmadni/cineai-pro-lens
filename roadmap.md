@@ -1,5 +1,8 @@
 # Remaining development
 
+- [x] Verify day/night labels and filter suggestions at 10:00 and 22:00 in phone browser preview; physical Android checks still require a device.
+- [x] Restore plugin preferences after hydration to avoid camera-opening storage errors.
+
 - [x] Coordinate Android camera top controls and one-handed shutter sizing; verified phone sizes and landscape with a browser test camera, including capture and settings.
 
 - [x] Configure Android APK workflow to run automatically on branch updates.

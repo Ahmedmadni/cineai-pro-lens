@@ -13,6 +13,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AppErrorBoundary } from "../features/platform/AppErrorBoundary";
+import { pluginRegistry } from "@/features/camera/engine/plugins/registry";
 
 function NotFoundComponent() {
   return (
@@ -128,6 +129,8 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => { pluginRegistry.restorePreferences(); }, []);
 
   useEffect(() => {
     let cancelled = false;

@@ -26,9 +26,24 @@ const KEY = "cineai:plugins:disabled";
 class PluginRegistry {
   private entries = new Map<string, Entry>();
   private listeners = new Set<() => void>();
-  private disabled: Set<string> = new Set(
-    typeof localStorage !== "undefined" ? JSON.parse(localStorage.getItem(KEY) || "[]") : [],
-  );
+  private disabled = new Set<string>();
+
+  restorePreferences() {
+    if (typeof window === "undefined") return;
+    try {
+      const saved: unknown = JSON.parse(window.localStorage.getItem(KEY) || "[]");
+      if (!Array.isArray(saved) || !saved.every((id) => typeof id === "string")) return;
+      this.disabled = new Set(saved);
+      for (const entry of this.entries.values()) {
+        const enabled = !this.disabled.has(entry.plugin.id);
+        if (entry.enabled === enabled) continue;
+        entry.enabled = enabled;
+        if (enabled) this.start(entry);
+        else { entry.teardown?.(); entry.teardown = undefined; }
+      }
+      this.emit();
+    } catch { /* Storage can be unavailable or contain invalid data. */ }
+  }
 
   register(plugin: CineAIPlugin) {
     if (this.entries.has(plugin.id)) return;
