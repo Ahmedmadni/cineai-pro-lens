@@ -1,6 +1,6 @@
 # Remaining development
 
-- [ ] Verify wider camera controls with coordinated shutter spacing on compact phones, wider displays and landscape.
+- [x] Verify wider camera controls at 320×740, 393×772, 600×960, 1160×772 and 844×390; shutter remains 88px, controls fit, and browser test-camera capture succeeds without runtime errors.
 
 - [x] Improve raw-camera light analysis, face-aware recommendations and longitude-based solar phase; nine tests pass and phone preview verifies day/night selection and capture. Real Android face accuracy remains device-only.
 
@@ -11,7 +11,7 @@
 
 - [x] Configure Android APK workflow to run automatically on branch updates.
 - [ ] Connect GitHub and execute the workflow; requires the project owner's Git connection.
-- [ ] Download and install the generated APK, then verify camera capture and day/night recommendations; requires a successful GitHub run and a physical Android device.
+- [ ] Download and install the generated APK, then verify full-screen top controls, shutter spacing, camera capture and day/night recommendations; requires a successful GitHub run and a physical Android device.
 
 - [x] Avoid duplicate GPU preview frames and background rendering; browser check confirmed zero draws after video pause.
 - [x] Prevent overlapping face detections and stale results with an in-flight guard and teardown check.
