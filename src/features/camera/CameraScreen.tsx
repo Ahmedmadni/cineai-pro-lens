@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Capture, Facing, FilterCategory, Mode } from "./types";
 import { useSettingsStore } from "./hooks/useSettingsStore";
 import { useCameraStream } from "./hooks/useCameraStream";
@@ -56,25 +56,25 @@ import { useMediaSession } from "./hooks/useMediaSession";
 import { useVideoPipeline } from "./engine/video/useVideoPipeline";
 import { pluginRegistry } from "./engine/plugins/registry";
 import { useAudioEngine } from "./engine/video/audio/useAudioEngine";
-import { VideoStudioPanel } from "./components/panels/VideoStudioPanel";
-
-import { FiltersPanel } from "./components/panels/FiltersPanel";
-import { LightPanel } from "./components/panels/LightPanel";
-import { FocusPanel } from "./components/panels/FocusPanel";
-// VideoPanel replaced by VideoStudioPanel (Milestone 4).
-import { AIPanel } from "./components/panels/AIPanel";
-import { ProPanel } from "./components/panels/ProPanel";
-import { ModePickerPanel } from "./components/panels/ModePickerPanel";
-
-import { SettingsSheet } from "./components/sheets/SettingsSheet";
-import { PresetsSheet } from "./components/sheets/PresetsSheet";
-import { GalleryViewer } from "./components/gallery/GalleryViewer";
-import { GalleryGrid } from "./components/gallery/GalleryGrid";
-import { LutPanel } from "./components/panels/LutPanel";
-import { StudioPanel } from "./components/panels/StudioPanel";
-import { DiagnosticsPanel } from "./components/overlays/DiagnosticsPanel";
 import { useLuts } from "./engine/lut/useLuts";
 import { perfMonitor } from "./engine/diagnostics/PerfMonitor";
+
+// Panels, sheets and gallery surfaces only mount after the user opens them, so
+// the camera's first payload stays small (matters on Android WebView startup).
+const VideoStudioPanel = lazy(() => import("./components/panels/VideoStudioPanel").then((m) => ({ default: m.VideoStudioPanel })));
+const FiltersPanel = lazy(() => import("./components/panels/FiltersPanel").then((m) => ({ default: m.FiltersPanel })));
+const LightPanel = lazy(() => import("./components/panels/LightPanel").then((m) => ({ default: m.LightPanel })));
+const FocusPanel = lazy(() => import("./components/panels/FocusPanel").then((m) => ({ default: m.FocusPanel })));
+const AIPanel = lazy(() => import("./components/panels/AIPanel").then((m) => ({ default: m.AIPanel })));
+const ProPanel = lazy(() => import("./components/panels/ProPanel").then((m) => ({ default: m.ProPanel })));
+const ModePickerPanel = lazy(() => import("./components/panels/ModePickerPanel").then((m) => ({ default: m.ModePickerPanel })));
+const LutPanel = lazy(() => import("./components/panels/LutPanel").then((m) => ({ default: m.LutPanel })));
+const StudioPanel = lazy(() => import("./components/panels/StudioPanel").then((m) => ({ default: m.StudioPanel })));
+const SettingsSheet = lazy(() => import("./components/sheets/SettingsSheet").then((m) => ({ default: m.SettingsSheet })));
+const PresetsSheet = lazy(() => import("./components/sheets/PresetsSheet").then((m) => ({ default: m.PresetsSheet })));
+const GalleryViewer = lazy(() => import("./components/gallery/GalleryViewer").then((m) => ({ default: m.GalleryViewer })));
+const GalleryGrid = lazy(() => import("./components/gallery/GalleryGrid").then((m) => ({ default: m.GalleryGrid })));
+const DiagnosticsPanel = lazy(() => import("./components/overlays/DiagnosticsPanel").then((m) => ({ default: m.DiagnosticsPanel })));
 
 /**
  * CameraScreen — Fullscreen "native camera" shell.
@@ -921,6 +921,7 @@ export function CameraScreen() {
       )}
 
       {/* ============ PANELS (lazy-mounted on demand) ============ */}
+      <Suspense fallback={null}>
       {activeTool === "filters" && (
         <FiltersPanel
           orientation={orientation}
@@ -1096,10 +1097,13 @@ export function CameraScreen() {
         />
       )}
 
-      <DiagnosticsPanel
-        active={settings.showDiagnostics}
-        onClose={() => update("showDiagnostics", false)}
-      />
+      {settings.showDiagnostics && (
+        <DiagnosticsPanel
+          active={settings.showDiagnostics}
+          onClose={() => update("showDiagnostics", false)}
+        />
+      )}
+      </Suspense>
 
       <style>{`
         @keyframes fadeOut { from { opacity: 1 } to { opacity: 0 } }
