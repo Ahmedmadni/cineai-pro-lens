@@ -55,6 +55,19 @@ function PluginsPage() {
               </div>
               <p className="text-xs text-white/50">v{e.plugin.version}{e.plugin.author ? ` · ${e.plugin.author}` : ""}</p>
               {e.plugin.description && <p className="text-sm text-white/75">{e.plugin.description}</p>}
+              {e.enabled && e.plugin.commands && e.plugin.commands.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {e.plugin.commands.map((cmd) => (
+                    <button
+                      key={cmd.id}
+                      onClick={() => void cmd.run()}
+                      className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white/85 transition hover:bg-white/20"
+                    >
+                      {cmd.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {e.error && <p className="text-xs text-destructive">{e.error}</p>}
             </div>
           </article>

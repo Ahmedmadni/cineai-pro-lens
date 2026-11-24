@@ -54,6 +54,7 @@ import { useSceneAssistant } from "./hooks/useSceneAssistant";
 import { useWakeLock } from "./hooks/useWakeLock";
 import { useMediaSession } from "./hooks/useMediaSession";
 import { useVideoPipeline } from "./engine/video/useVideoPipeline";
+import { pluginRegistry } from "./engine/plugins/registry";
 import { useAudioEngine } from "./engine/video/audio/useAudioEngine";
 import { VideoStudioPanel } from "./components/panels/VideoStudioPanel";
 
@@ -137,7 +138,10 @@ export function CameraScreen() {
     audio: isVideo && settings.micOn,
   });
 
-  const onCapture = useCallback((c: Capture) => setCaptures((arr) => [c, ...arr]), []);
+  const onCapture = useCallback((c: Capture) => {
+    setCaptures((arr) => [c, ...arr]);
+    void pluginRegistry.notifyCapture(c);
+  }, []);
 
   const { snap, burst, startTimelapse, hdr, longExposure } = useCapture({
     videoRef,

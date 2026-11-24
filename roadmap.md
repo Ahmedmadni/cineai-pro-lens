@@ -1,5 +1,7 @@
 # Remaining development
 
+- [x] Wire plugin capture hooks and commands into the app; add a third plugin (أرشيف ذكي) that auto-tags every shot in the gallery. Five registry tests pass; phone preview shows three plugin cards, the command button, and tags filed on capture.
+
 - [x] Verify wider camera controls at 320×740, 393×772, 600×960, 1160×772 and 844×390; shutter remains 88px, controls fit, and browser test-camera capture succeeds without runtime errors.
 
 - [x] Improve raw-camera light analysis, face-aware recommendations and longitude-based solar phase; nine tests pass and phone preview verifies day/night selection and capture. Real Android face accuracy remains device-only.

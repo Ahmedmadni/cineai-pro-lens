@@ -36,6 +36,8 @@ export const MODES: ModeDef[] = [
   { id: "multishot",    label: "متعدد",       kind: "photo", hint: "سلسلة لقطات بإعدادات مختلفة" },
 ];
 
-export function getMode(id: Mode): ModeDef {
+/** Accepts any string so engine-side callers (plugins) can resolve a label
+ *  without importing the app's Mode union. Unknown ids fall back to photo. */
+export function getMode(id: string): ModeDef {
   return MODES.find((m) => m.id === id) ?? MODES[0];
 }

@@ -2,10 +2,24 @@
 // code: they can contribute filter suggesters, pipeline hooks and commands.
 import goldenHourImg from "@/assets/plugin-golden-hour.jpg";
 import nightContrastImg from "@/assets/plugin-night-contrast.jpg";
+import smartArchiveImg from "@/assets/plugin-smart-archive.jpg";
 import type { SceneReport, SceneTag } from "../computational/types";
+import { GalleryStore } from "../gallery/store";
+import { getShootContext, PHASE_LABEL } from "../filters/context";
+import { getMode } from "../../constants/modes";
 
 export type PluginSuggester = (r: SceneReport) => { id: string; score: number; reason: SceneTag }[];
 export type PluginCommand = { id: string; label: string; run: () => void | Promise<void> };
+
+/** What a plugin sees when a shot lands. Mirrors the app's Capture shape. */
+export type PluginCapture = {
+  id: string;
+  type: "photo" | "video";
+  mode: string;
+  filter: string;
+  blob: Blob;
+  createdAt: number;
+};
 
 export type CineAIPlugin = {
   id: string;
@@ -15,7 +29,7 @@ export type CineAIPlugin = {
   image?: string;
   author?: string;
   suggestFilters?: PluginSuggester;
-  onCapture?: (blob: Blob) => void | Promise<void>;
+  onCapture?: (c: PluginCapture) => void | Promise<void>;
   commands?: PluginCommand[];
   setup?: () => void | (() => void);
 };
@@ -72,8 +86,8 @@ class PluginRegistry {
   private active() { return this.list().filter((e) => e.enabled).map((e) => e.plugin); }
   filterSuggesters() { return this.active().flatMap((p) => (p.suggestFilters ? [p.suggestFilters] : [])); }
   commands() { return this.active().flatMap((p) => p.commands ?? []); }
-  async notifyCapture(blob: Blob) {
-    await Promise.allSettled(this.active().map((p) => p.onCapture?.(blob)));
+  async notifyCapture(c: PluginCapture) {
+    await Promise.allSettled(this.active().map((p) => p.onCapture?.(c)));
   }
   subscribe(fn: () => void) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
   private emit() { this.listeners.forEach((l) => l()); }
@@ -106,4 +120,36 @@ pluginRegistry.register({
       ? [{ id: "noir", score: 0.97, reason: "night" }, { id: "ai-night", score: 0.9, reason: "night" }]
       : [];
   },
+});
+
+// Built-in plugin #3: files every shot into the gallery library automatically.
+// Uses the capture hook (not just filter suggestions) so plugins can act on
+// shots after they land, and contributes a command the user can run.
+pluginRegistry.register({
+  id: "builtin.smart-archive",
+  name: "أرشيف ذكي",
+  version: "1.0.0",
+  description: "يوسّم كل لقطة تلقائيًا بوضع التصوير والفلتر ووقت اليوم، فيسهل البحث عنها في المعرض لاحقًا.",
+  image: smartArchiveImg,
+  author: "CineAI",
+  onCapture: (c) => {
+    GalleryStore.addTag(c.id, getMode(c.mode).label);
+    GalleryStore.addTag(c.id, c.filter);
+    GalleryStore.addTag(c.id, PHASE_LABEL[getShootContext().phase]);
+  },
+  commands: [
+    {
+      id: "smart-archive.export-tags",
+      label: "تصدير وسوم المعرض (JSON)",
+      run: () => {
+        const blob = new Blob([JSON.stringify(GalleryStore.all(), null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `cineai-gallery-tags-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+    },
+  ],
 });
