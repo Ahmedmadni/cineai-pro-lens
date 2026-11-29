@@ -170,6 +170,7 @@ export function CameraScreen() {
     resume: resumeRec,
     recordingError,
     dismissRecordingError,
+    recordingMime,
   } = useRecorder({
     streamRef,
     bitrate: settings.bitrate,
@@ -790,7 +791,7 @@ export function CameraScreen() {
                 paused={paused}
                 fps={effectiveFps}
                 bitrate={settings.bitrate}
-                codec="vp9"
+                codec={recordingMime.split(";")[0].replace("video/", "") || "—"}
                 resolution={settings.resolution}
                 meter={audioEngine.meter}
                 storageGB={storage.storageGB}

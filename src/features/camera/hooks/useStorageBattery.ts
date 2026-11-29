@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type BatteryManager = {
   level: number;
@@ -19,23 +19,28 @@ type Info = {
 const EMPTY: Info = { storageGB: null, storageQuotaGB: null, batteryPct: null, charging: false, thermal: "nominal" };
 
 /** Polls storage + battery. Cheap: refreshes every ~5s. */
-export function useStorageBattery(enabled: boolean, recordingElapsedMs = 0, fps = 30): Info {
+export function useStorageBattery(enabled: boolean, recordingElapsedSeconds = 0, fps = 30): Info {
   const [info, setInfo] = useState<Info>(EMPTY);
+  const elapsedRef = useRef(recordingElapsedSeconds);
+  elapsedRef.current = recordingElapsedSeconds;
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) { setInfo(EMPTY); return; }
     let cancelled = false;
     let battery: BatteryManager | null = null;
     let prevLevel: number | null = null;
     let prevAt = 0;
+    let reading = false;
 
     const readAll = async () => {
+      if (reading || cancelled) return;
+      reading = true;
       const next: Info = { ...EMPTY };
       try {
         if (navigator.storage?.estimate) {
           const est = await navigator.storage.estimate();
-          const free = (est.quota ?? 0) - (est.usage ?? 0);
-          next.storageGB = free > 0 ? free / 1e9 : null;
+          const free = est.quota != null && est.usage != null ? Math.max(0, est.quota - est.usage) : null;
+          next.storageGB = free == null ? null : free / 1e9;
           next.storageQuotaGB = est.quota ? est.quota / 1e9 : null;
         }
       } catch { /* ignore */ }
@@ -49,7 +54,7 @@ export function useStorageBattery(enabled: boolean, recordingElapsedMs = 0, fps 
       } catch { /* ignore */ }
 
       // Thermal heuristic: hot when recording long at high fps or battery drops fast.
-      const mins = recordingElapsedMs / 60000;
+      const mins = elapsedRef.current / 60;
       let score = 0;
       if (mins > 2) score++;
       if (mins > 6) score++;
@@ -62,13 +67,14 @@ export function useStorageBattery(enabled: boolean, recordingElapsedMs = 0, fps 
       if (next.batteryPct != null) { prevLevel = next.batteryPct; prevAt = performance.now(); }
       next.thermal = score >= 3 ? "critical" : score === 2 ? "serious" : score === 1 ? "fair" : "nominal";
 
+      reading = false;
       if (!cancelled) setInfo(next);
     };
 
     void readAll();
     const id = window.setInterval(() => { void readAll(); }, 5000);
     return () => { cancelled = true; clearInterval(id); };
-  }, [enabled, recordingElapsedMs, fps]);
+  }, [enabled, fps]);
 
   return info;
 }
