@@ -1,3 +1,4 @@
+import { usePersistentCaptures } from "./engine/gallery/usePersistentCaptures";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Capture, Facing, FilterCategory, Mode } from "./types";
 import { useSettingsStore } from "./hooks/useSettingsStore";
@@ -95,7 +96,7 @@ export function CameraScreen() {
   const isLandscape = orientation === "landscape";
 
   const [facing, setFacing] = useState<Facing>("environment");
-  const [captures, setCaptures] = useState<Capture[]>([]);
+  const { captures, addCapture, removeCapture: deleteLocalCapture, galleryError, dismissGalleryError } = usePersistentCaptures();
   const [preview, setPreview] = useState<Capture | null>(null);
   const [showGallery, setShowGallery] = useState(false);
 
@@ -142,9 +143,9 @@ export function CameraScreen() {
   });
 
   const onCapture = useCallback((c: Capture) => {
-    setCaptures((arr) => [c, ...arr]);
+    addCapture(c);
     void pluginRegistry.notifyCapture(c);
-  }, []);
+  }, [addCapture]);
 
   const { snap, burst, startTimelapse, hdr, longExposure } = useCapture({
     videoRef,
@@ -397,13 +398,8 @@ export function CameraScreen() {
       TIMER_OPTIONS[(TIMER_OPTIONS.indexOf(settings.timerSec) + 1) % TIMER_OPTIONS.length],
     );
 
-  const removeCapture = (id: string) => {
-    setCaptures((c) => {
-      const t = c.find((x) => x.id === id);
-      if (t) URL.revokeObjectURL(t.url);
-      return c.filter((x) => x.id !== id);
-    });
-    if (preview?.id === id) setPreview(null);
+  const removeCapture = async (id: string) => {
+    if (await deleteLocalCapture(id)) setPreview(current => current?.id === id ? null : current);
   };
   // On Android this writes into the device gallery via MediaStore;
   // in the browser it falls back to a normal download.
@@ -412,7 +408,7 @@ export function CameraScreen() {
     const format = videoFormat(cap.blob.type);
     const fileName = `cineai-${cap.type}-${cap.id.slice(0, 8)}.${isPhoto ? "jpg" : format.extension}`;
     try {
-      const blob = await (await fetch(cap.url)).blob();
+      const blob = cap.blob;
       const res = await saveMedia({
         blob,
         fileName,
@@ -720,6 +716,12 @@ export function CameraScreen() {
           <div role="alert" className="absolute inset-x-4 top-24 z-40 flex items-center justify-between gap-3 rounded-xl bg-black/85 p-3 text-sm text-white" dir="rtl">
             <span>{recordingError}</span>
             <button type="button" className="shrink-0 text-primary" onClick={dismissRecordingError}>إغلاق</button>
+          </div>
+        )}
+        {galleryError && (
+          <div role="alert" className="absolute inset-x-4 top-36 z-[60] flex items-center justify-between gap-3 rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl">
+            <span>{galleryError}</span>
+            <button type="button" className="shrink-0 text-primary" onClick={dismissGalleryError}>إغلاق</button>
           </div>
         )}
         {/* Stream error */}

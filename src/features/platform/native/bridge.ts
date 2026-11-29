@@ -1,3 +1,4 @@
+import { writeBlobInChunks } from "./mediaChunks";
 // Native bridge implementation — haptics, media export, share, system bars,
 // orientation, device info. Every call degrades gracefully on the web.
 import { getCapabilities, getCapacitor, isNative } from "./capabilities";
@@ -85,27 +86,35 @@ export async function nativeHaptic(intensity: HapticIntensity): Promise<boolean>
 /* ------------------------------------------------------------ media saves */
 
 export async function saveMedia(input: SaveMediaInput): Promise<SaveMediaResult> {
-  const mimeType = input.mimeType ?? input.blob.type ?? "image/jpeg";
+  const mimeType = (input.mimeType || input.blob.type || "application/octet-stream").split(";")[0];
   const caps = getCapabilities(true);
 
   if (caps.mediaStore) {
     try {
       const { registerPlugin } = await import("@capacitor/core");
+      const { Filesystem, Directory } = await import("@capacitor/filesystem");
       const MediaStoreBridge = registerPlugin<{
-        saveMedia(o: Record<string, unknown>): Promise<{ uri: string }>;
-        setKeepAwake(o: { enabled: boolean }): Promise<void>;
+        saveStagedMedia(o: Record<string, unknown>): Promise<{ uri: string }>;
       }>("MediaStoreBridge");
-      const data = await blobToBase64(input.blob);
-      const res = await MediaStoreBridge.saveMedia({
-        data,
-        fileName: input.fileName,
-        mimeType,
-        width: input.width,
-        height: input.height,
-        durationMs: input.durationMs,
-        album: input.album ?? "CineAI Camera Pro",
-      });
-      return { ok: true, uri: res.uri, via: "mediastore" };
+      const stagedName = `cineai-export-${crypto.randomUUID()}.tmp`;
+      try {
+        await writeBlobInChunks(input.blob, async (chunk, first) => {
+          const data = await blobToBase64(chunk);
+          const options = { path: stagedName, directory: Directory.Cache, data };
+          if (first) await Filesystem.writeFile(options);
+          else await Filesystem.appendFile(options);
+        });
+        const res = await MediaStoreBridge.saveStagedMedia({
+          stagedName, expectedBytes: String(input.blob.size),
+          fileName: input.fileName, mimeType,
+          width: input.width, height: input.height, durationMs: input.durationMs,
+          album: input.album ?? "CineAI Camera Pro",
+        });
+        return { ok: true, uri: res.uri, via: "mediastore" };
+      } finally {
+        await Filesystem.deleteFile({ path: stagedName, directory: Directory.Cache }).catch(() => {});
+      }
+
     } catch (e) {
       return {
         ok: false,
