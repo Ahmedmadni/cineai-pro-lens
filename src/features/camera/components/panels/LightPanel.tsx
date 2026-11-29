@@ -1,3 +1,5 @@
+import { inRange } from "../../hooks/manualConstraints";
+import type { DeviceCapabilities } from "../../types";
 import { Sun, Zap, Thermometer, AlertTriangle, Image } from "lucide-react";
 import { FloatingPanel, PanelChip, PanelRow, PanelSection, PanelToggle } from "../shell/FloatingPanel";
 import { WB_PRESETS } from "../../constants/specs";
@@ -9,7 +11,7 @@ type Props = {
   update: <K extends keyof Settings>(k: K, v: Settings[K]) => void;
   exposure: number; onExposure: (v: number) => void;
   flash: boolean; onFlash: (v: boolean) => void;
-  caps: { exposure: { min: number; max: number; step: number } | null };
+  caps: Pick<DeviceCapabilities, "exposure" | "wb" | "torch">;
   onClose: () => void;
 };
 
@@ -39,12 +41,12 @@ export function LightPanel(p: Props) {
       </PanelSection>
 
       <PanelSection title="الفلاش">
-        <PanelToggle label="تشغيل الفلاش/المصباح" icon={<Zap className="h-4 w-4" />} value={p.flash} onChange={p.onFlash} />
+        {p.caps.torch ? <PanelToggle label="تشغيل المصباح" icon={<Zap className="h-4 w-4" />} value={p.flash} onChange={p.onFlash} /> : <p className="text-xs text-white/50">المصباح غير متاح في الكاميرا الحالية.</p>}
       </PanelSection>
 
       <PanelSection title="توازن الأبيض (WB)">
         <div className="flex flex-wrap gap-1.5">
-          {WB_PRESETS.map((w) => (
+          {WB_PRESETS.filter(w => w.value === null || inRange(w.value, p.caps.wb)).map((w) => (
             <PanelChip key={w.id} active={p.settings.wb === w.value} onClick={() => { p.update("wb", w.value); p.onClose(); }}>
               <span className="flex items-center gap-1"><Thermometer className="h-3 w-3" />{w.label}{w.value ? ` ${w.value}K` : ""}</span>
             </PanelChip>
