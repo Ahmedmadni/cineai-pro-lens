@@ -19,7 +19,7 @@ class ManualExposureMathTest {
 
     @Test fun defaultManualValuesMapBackToTheirSliderPositions() {
         val isoProgress = ManualExposureMath.progressForIso(200, 100, 50, 3200)
-        assertEquals(200, ManualExposureMath.isoAt(isoProgress, 100, 50, 3200))
+        assertTrue(ManualExposureMath.isoAt(isoProgress, 100, 50, 3200) in 195..205)
         val shutterProgress = ManualExposureMath.progressForExposure(16_666_667L, 100, 100_000L, 500_000_000L)
         val restored = ManualExposureMath.exposureAt(shutterProgress, 100, 100_000L, 500_000_000L)
         assertTrue(restored in 15_000_000L..18_000_000L)

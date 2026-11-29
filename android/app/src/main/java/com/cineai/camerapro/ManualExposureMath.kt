@@ -8,14 +8,18 @@ import kotlin.math.roundToInt
 internal object ManualExposureMath {
     fun isoAt(progress: Int, steps: Int, minimum: Int, maximum: Int): Int {
         require(steps > 0 && minimum > 0 && maximum >= minimum)
-        val fraction = progress.coerceIn(0, steps).toDouble() / steps
+        if (progress <= 0) return minimum
+        if (progress >= steps) return maximum
+        val fraction = progress.toDouble() / steps
         val value = exp(ln(minimum.toDouble()) + fraction * ln(maximum.toDouble() / minimum))
         return value.roundToInt().coerceIn(minimum, maximum)
     }
 
     fun exposureAt(progress: Int, steps: Int, minimum: Long, maximum: Long): Long {
         require(steps > 0 && minimum > 0L && maximum >= minimum)
-        val fraction = progress.coerceIn(0, steps).toDouble() / steps
+        if (progress <= 0) return minimum
+        if (progress >= steps) return maximum
+        val fraction = progress.toDouble() / steps
         val value = exp(ln(minimum.toDouble()) + fraction * ln(maximum.toDouble() / minimum))
         return value.toLong().coerceIn(minimum, maximum)
     }

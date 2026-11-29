@@ -129,3 +129,7 @@ Native CameraX photo controls now include a linear zoom slider using live ZoomSt
 ### Native camera diagnostics
 
 The CameraX photo activity can display the active camera's reported ID, facing, focal lengths, sensor size/resolution, minimum focus distance, hardware level, flash, manual ISO/shutter ranges and any logical multi-camera physical IDs exposed by Android. Physical IDs are diagnostic only in this step; no physical-lens switching is claimed. Values are queried from the currently selected CameraX camera and may be absent on some devices.
+
+### Selectable camera IDs
+
+The native picker lists only camera IDs returned by CameraManager and accepted by CameraX hasCamera with an ID filter. Physical IDs belonging to a logical camera remain diagnostics only. The user can select an independently exposed device; no specific physical lens or optical zoom is guaranteed. Controls are locked during switches and there is an attempted rollback if preview does not become ready. The control panel scrolls to preserve preview space in landscape. Android unit tests now run after Capacitor sync in the same Gradle invocation as assembleDebug.

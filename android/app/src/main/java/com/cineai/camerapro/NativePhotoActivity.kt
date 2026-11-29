@@ -2,6 +2,9 @@ package com.cineai.camerapro
 
 import android.Manifest
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.widget.ScrollView
+import androidx.appcompat.app.AlertDialog
 import android.hardware.camera2.CaptureRequest
 import android.util.Range
 import android.content.ContentValues
@@ -69,10 +72,14 @@ class NativePhotoActivity : AppCompatActivity() {
     private var hasFront = false
     private var hasBack = false
     private var front = false
+    private var selectedCameraId: String? = null
+    private lateinit var cameraPicker: Button
+    private data class CameraChoice(val id: String, val front: Boolean, val label: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         front = if (savedInstanceState?.containsKey("front") == true) savedInstanceState.getBoolean("front") else intent.getBooleanExtra("front", false)
+        selectedCameraId = savedInstanceState?.getString("cameraId")
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
@@ -94,7 +101,7 @@ class NativePhotoActivity : AppCompatActivity() {
             scaleType = PreviewView.ScaleType.FIT_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
-        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f))
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         val close = Button(this).apply { text = "رجوع"; setOnClickListener { finish() } }
         flip = Button(this).apply { text = "تبديل"; isEnabled = false; setOnClickListener { switchCamera() } }
@@ -122,10 +129,13 @@ class NativePhotoActivity : AppCompatActivity() {
         adjustment.addView(iso)
         adjustment.addView(shutterLabel)
         adjustment.addView(shutterSpeed)
+        cameraPicker = Button(this).apply { text = "اختيار الكاميرا"; isEnabled = false; setOnClickListener { showCameraPicker() } }
+        adjustment.addView(cameraPicker)
         adjustment.addView(lensInfoButton)
         adjustment.addView(lensInfoText)
         controls.addView(torch, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(adjustment)
+        val tools = ScrollView(this).apply { isFillViewport = false; addView(adjustment) }
+        root.addView(tools, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(controls)
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
@@ -142,6 +152,7 @@ class NativePhotoActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("front", front)
+        outState.putString("cameraId", selectedCameraId)
         super.onSaveInstanceState(outState)
     }
 
@@ -160,7 +171,49 @@ class NativePhotoActivity : AppCompatActivity() {
         else status.text = "لم تُمنح أذونات الكاميرا أو الحفظ. ارجع إلى التطبيق أو الإعدادات."
     }
 
-    private fun selector() = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+    private fun selectorFor(id: String): CameraSelector = CameraSelector.Builder()
+        .addCameraFilter { infos -> infos.filter { info ->
+            runCatching { Camera2CameraInfo.from(info).cameraId == id }.getOrDefault(false)
+        } }
+        .build()
+
+    private fun selector() = selectedCameraId?.let(::selectorFor)
+        ?: if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+
+    private fun cameraChoices(): List<CameraChoice> {
+        val manager = getSystemService(CameraManager::class.java)
+        return manager.cameraIdList.mapNotNull { id ->
+            runCatching {
+                if (!controller.hasCamera(selectorFor(id))) return@runCatching null
+                val c = manager.getCameraCharacteristics(id)
+                val facing = c.get(CameraCharacteristics.LENS_FACING)
+                val label = when (facing) {
+                    CameraCharacteristics.LENS_FACING_FRONT -> "أمامية"
+                    CameraCharacteristics.LENS_FACING_BACK -> "خلفية"
+                    else -> "أخرى"
+                }
+                val focal = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                    ?.joinToString(" / ") { String.format(Locale.US, "%.1f mm", it) } ?: ""
+                CameraChoice(id, facing == CameraCharacteristics.LENS_FACING_FRONT, "$label · ID $id · $focal")
+            }.getOrNull()
+        }
+    }
+
+    private fun showCameraPicker() {
+        if (!controlsReady || saving || manualApplying) return
+        val choices = runCatching { cameraChoices() }.getOrDefault(emptyList())
+        if (choices.isEmpty()) { status.text = "لا توجد كاميرات مستقلة متاحة"; return }
+        val current = controller.cameraInfo?.let { runCatching { Camera2CameraInfo.from(it).cameraId }.getOrNull() }
+        AlertDialog.Builder(this)
+            .setTitle("الكاميرات المتاحة للمحرك")
+            .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), choices.indexOfFirst { it.id == current }) { dialog, index ->
+                dialog.dismiss()
+                val choice = choices[index]
+                if (choice.id != current) requestCameraSwitch(choice.front, choice.id)
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
 
     private fun bindCamera() {
         if (bound || initializing || isFinishing || isDestroyed) return
@@ -174,12 +227,20 @@ class NativePhotoActivity : AppCompatActivity() {
                 initialized.get()
                 hasFront = controller.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
                 hasBack = controller.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
-                if (!hasFront && !hasBack) {
+                if (selectedCameraId != null && !controller.hasCamera(selector())) selectedCameraId = null
+                if (!hasFront && !hasBack && selectedCameraId == null) {
+                    val first = cameraChoices().firstOrNull()
+                    selectedCameraId = first?.id
+                    if (first != null) front = first.front
+                }
+                if (!hasFront && !hasBack && selectedCameraId == null) {
                     status.text = "لا توجد كاميرا مدعومة"
                     return@addListener
                 }
-                if (front && !hasFront) front = false
-                if (!front && !hasBack) front = true
+                if (selectedCameraId == null) {
+                    if (front && !hasFront) front = false
+                    if (!front && !hasBack) front = true
+                }
                 attachCamera()
             } catch (e: Exception) {
                 status.text = "تعذرت تهيئة CameraX. يمكنك الرجوع للمحرك السابق."
@@ -195,11 +256,12 @@ class NativePhotoActivity : AppCompatActivity() {
             bound = true
             preview.previewStreamState.observe(this) { state ->
                 val streaming = state == PreviewView.StreamState.STREAMING
-                controlsReady = streaming
-                shutter.isEnabled = streaming && !saving
-                flip.isEnabled = streaming && !saving && hasFront && hasBack
+                val activeId = controller.cameraInfo?.let { runCatching { Camera2CameraInfo.from(it).cameraId }.getOrNull() }
+                controlsReady = streaming && (selectedCameraId == null || activeId == selectedCameraId)
+                shutter.isEnabled = controlsReady && !saving && !manualApplying
+                flip.isEnabled = controlsReady && !saving && !manualApplying && hasFront && hasBack
                 refreshControls()
-                if (streaming && !saving) {
+                if (controlsReady && !saving) {
                     loadManualCapabilities()
                     if (lensInfoVisible) updateLensInfo()
                 }
@@ -215,41 +277,55 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     private fun switchCamera() {
-        if (!bound || saving || !controlsReady || !hasFront || !hasBack) return
-        if (manualEnabled) {
-            setAutoExposure { success ->
-                if (success) performCameraSwitch()
-                else status.text = "تعذر إلغاء التحكم اليدوي؛ لم يتم تبديل الكاميرا"
-            }
-            return
-        }
-        performCameraSwitch()
+        if (!hasFront || !hasBack) return
+        requestCameraSwitch(!front, null)
     }
 
-    private fun performCameraSwitch() {
-        if (!bound || saving || !controlsReady || !hasFront || !hasBack) return
-        val old = front
-        controlGeneration++
+    private fun requestCameraSwitch(nextFront: Boolean, nextId: String?) {
+        if (!bound || saving || !controlsReady || manualApplying) return
+        if (manualEnabled) {
+            setAutoExposure { success ->
+                if (success) performCameraSwitch(nextFront, nextId)
+                else status.text = "تعذر إلغاء التحكم اليدوي؛ لم يتم تبديل الكاميرا"
+            }
+        } else performCameraSwitch(nextFront, nextId)
+    }
+
+    private fun performCameraSwitch(nextFront: Boolean, nextId: String?) {
+        if (!bound || saving || !controlsReady || manualApplying) return
+        val oldFront = front
+        val oldId = selectedCameraId
+        val generation = ++controlGeneration
         controlsReady = false
         refreshControls()
         shutter.isEnabled = false
         flip.isEnabled = false
+        status.text = "جارٍ تبديل الكاميرا…"
         try {
-            front = !front
-            controller.cameraSelector = selector()
-        } catch (e: Exception) {
-            front = old
+            front = nextFront
+            selectedCameraId = nextId
+            val target = selector()
+            check(controller.hasCamera(target))
+            controller.cameraSelector = target
+            // Do not enable controls until a preview from the selected camera arrives.
+            preview.postDelayed({
+                if (generation == controlGeneration && !controlsReady && !isDestroyed && !isFinishing) {
+                    front = oldFront
+                    selectedCameraId = oldId
+                    runCatching { controller.cameraSelector = selector() }
+                    status.text = "تعذر بدء معاينة الكاميرا المختارة؛ تمت محاولة الرجوع"
+                }
+            }, 5000L)
+        } catch (_: Exception) {
+            front = oldFront
+            selectedCameraId = oldId
             runCatching { controller.cameraSelector = selector() }
-            controlsReady = preview.previewStreamState.value == PreviewView.StreamState.STREAMING
-            shutter.isEnabled = controlsReady
-            flip.isEnabled = controlsReady && hasFront && hasBack
-            refreshControls()
-            status.text = "الكاميرا الأخرى غير متاحة"
+            status.text = "الكاميرا المختارة غير متاحة؛ تمت محاولة الرجوع"
         }
     }
 
     private fun takePhoto() {
-        if (!bound || !controlsReady || saving || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
+        if (!bound || !controlsReady || saving || manualApplying || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
         saving = true
         shutter.isEnabled = false
         flip.isEnabled = false
@@ -341,7 +417,10 @@ class NativePhotoActivity : AppCompatActivity() {
     private fun refreshControls() {
         val info = if (controlsReady) controller.cameraInfo else null
         val state = info?.exposureState
-        val enabled = controlsReady && !saving && info != null
+        val enabled = controlsReady && !saving && !manualApplying && info != null
+        cameraPicker.isEnabled = enabled
+        shutter.isEnabled = enabled
+        flip.isEnabled = enabled && hasFront && hasBack
         zoom.isEnabled = enabled && controller.zoomState.value?.let { it.maxZoomRatio > it.minZoomRatio } == true
         torch.isEnabled = enabled && !manualEnabled && info?.hasFlashUnit() == true
         exposure.isEnabled = enabled && !manualEnabled && state?.isExposureCompensationSupported == true
@@ -528,7 +607,7 @@ class NativePhotoActivity : AppCompatActivity() {
             val capabilities = camera2.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
             val manual = capabilities?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
             val physicalIds: Set<String>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-                camera2.getCameraCharacteristic(CameraCharacteristics.LOGICAL_MULTI_CAMERA_PHYSICAL_IDS) else null
+                getSystemService(CameraManager::class.java).getCameraCharacteristics(camera2.cameraId).physicalCameraIds else null
             val facingLabel = when (facing) {
                 CameraCharacteristics.LENS_FACING_BACK -> "خلفية"
                 CameraCharacteristics.LENS_FACING_FRONT -> "أمامية"

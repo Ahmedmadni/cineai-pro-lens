@@ -39,15 +39,11 @@ jobs:
       - name: Camera regression tests
         run: bunx vitest run --config vitest.config.ts
 
-      - name: Android unit tests
-        run: bash ./gradlew testDebugUnitTest --no-daemon
-        working-directory: android
-
       - name: Build web bundle + sync Android
         run: bun run android:sync
 
       - name: Build debug APK
-        run: bash ./gradlew assembleDebug --no-daemon
+        run: bash ./gradlew testDebugUnitTest assembleDebug --no-daemon
         working-directory: android
 
       - name: Upload APK
