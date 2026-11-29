@@ -68,10 +68,7 @@ bun run android:build:release   # release AAB → android/app/build/outputs/bund
 bun run android:clean           # gradle clean
 ```
 
-`android:sync` runs three steps: `vite build`, then
-`scripts/prerender-static.mjs` (renders `/` and `/camera` into real HTML files
-so the WebView bundle works fully offline), then `cap sync android`, which
-copies `dist/client` into `android/app/src/main/assets/public`.
+`android:sync` runs `scripts/build-android-web.mjs` (a separate Nitro build using the node-server preset), then prerenders `/`, `/camera` and `/plugins` and verifies the referenced local assets in `dist/client`. Finally, `cap sync android` copies that directory into `android/app/src/main/assets/public`. The temporary server is used only during the build; no server is required for core Android camera features.
 
 ### Release signing
 
