@@ -14,36 +14,27 @@ type Props = {
   onClose: () => void;
 };
 
-const ZOOM_PRESETS = [
-  { id: "macro", label: "ماكرو", value: 1 },
-  { id: "wide", label: "واسعة", value: 1 },
-  { id: "uwide", label: "فائقة الاتساع", value: 0.5 },
-  { id: "tele", label: "تيليفوتو", value: 2 },
-  { id: "tele3", label: "3x", value: 3 },
-  { id: "tele5", label: "5x", value: 5 },
-];
+const ZOOM_PRESETS = [0.5, 1, 2, 3, 5, 10];
 
 export function FocusPanel(p: Props) {
   return (
     <FloatingPanel title="التركيز والعدسة" icon={<Focus className="h-4 w-4" />} orientation={p.orientation} onClose={p.onClose}>
-      <PanelSection title="العدسة / Zoom">
+      <PanelSection title="التكبير / Zoom">
         <div className="mb-2 flex flex-wrap gap-1.5">
-          {ZOOM_PRESETS.map((z) => {
-            const clamped = p.caps.zoom ? Math.min(Math.max(z.value, p.caps.zoom.min), p.caps.zoom.max) : z.value;
-            return (
-              <PanelChip key={z.id} active={Math.abs(p.zoom - clamped) < 0.05} onClick={() => { if (p.caps.zoom) { p.onZoom(clamped); p.onClose(); } }}>
-                <ZoomIn className="h-3 w-3" />{z.label}
-              </PanelChip>
-            );
-          })}
+          {ZOOM_PRESETS.filter(z => p.caps.zoom && z >= p.caps.zoom.min && z <= p.caps.zoom.max).map(z => (
+            <PanelChip key={z} active={Math.abs(p.zoom - z) < 0.05} onClick={() => { p.onZoom(z); p.onClose(); }}>
+              <ZoomIn className="h-3 w-3" />{z}x
+            </PanelChip>
+          ))}
         </div>
+        <p className="mb-2 text-xs text-white/50">مستويات التكبير ليست اختيارًا لحساس أو عدسة فعلية.</p>
         {p.caps.zoom ? (
           <PanelRow
             label="مستوى التكبير" value={p.zoom}
             min={p.caps.zoom.min} max={p.caps.zoom.max} step={p.caps.zoom.step || 0.1}
             onChange={p.onZoom} format={(v) => `${v.toFixed(1)}x`}
           />
-        ) : <p className="text-xs text-white/50">الجهاز لا يدعم التكبير البصري.</p>}
+        ) : <p className="text-xs text-white/50">محرك التصوير الحالي لا يتيح التحكم بالتكبير.</p>}
       </PanelSection>
 
       <PanelSection title="وضع التركيز">

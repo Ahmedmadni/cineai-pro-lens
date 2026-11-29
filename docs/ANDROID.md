@@ -24,6 +24,10 @@ Capacitor bridge  ──►  android/  (Kotlin shell + MediaStorePlugin)
 Every bridge call has a browser fallback, so `bun run dev` and the deployed web
 build keep working unchanged.
 
+### Camera2 hardware inventory
+
+The Pro panel can query Camera2 characteristics through the read-only CameraHardware bridge. Hardware support for RAW, manual sensor and physical cameras does not imply support in the active WebView capture path. The bridge never opens a camera session.
+
 ### Swapping in CameraX later
 
 `CameraProvider` is the only camera contract the app knows. To move to native
