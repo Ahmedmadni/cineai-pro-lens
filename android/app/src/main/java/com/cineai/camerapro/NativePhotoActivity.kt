@@ -336,7 +336,7 @@ class NativePhotoActivity : AppCompatActivity() {
         torch.isEnabled = enabled && !manualEnabled && info?.hasFlashUnit() == true
         exposure.isEnabled = enabled && !manualEnabled && state?.isExposureCompensationSupported == true
         manualButton.isEnabled = enabled && manualSupported && !manualApplying
-        manualButton.text = if (manualEnabled) "العودة إلى التعريض التلقائي" else "تفعيل التحكم اليدوي"
+        manualButton.text = when { !manualSupported -> "التحكم اليدوي غير مدعوم"; manualEnabled -> "العودة إلى التعريض التلقائي"; else -> "تفعيل التحكم اليدوي" }
         iso.isEnabled = enabled && manualEnabled && !manualApplying
         shutterSpeed.isEnabled = enabled && manualEnabled && !manualApplying
         if (state?.isExposureCompensationSupported == true) {
@@ -367,8 +367,8 @@ class NativePhotoActivity : AppCompatActivity() {
                 val shutterBounds = shutterRange!!
                 selectedIso = 200.coerceIn(isoBounds.lower, isoBounds.upper)
                 selectedShutterNs = 16_666_667L.coerceIn(shutterBounds.lower, shutterBounds.upper)
-                iso.progress = 0
-                shutterSpeed.progress = 0
+                iso.progress = ManualExposureMath.progressForIso(selectedIso, 100, isoBounds)
+                shutterSpeed.progress = ManualExposureMath.progressForExposure(selectedShutterNs, 100, shutterBounds)
                 updateManualLabels()
             } else {
                 isoLabel.text = "ISO · غير مدعوم"

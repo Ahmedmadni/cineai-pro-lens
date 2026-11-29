@@ -21,6 +21,22 @@ internal object ManualExposureMath {
         return value.toLong().coerceIn(range.lower, range.upper)
     }
 
+    fun progressForIso(value: Int, steps: Int, range: Range<Int>): Int {
+        require(steps > 0 && range.lower > 0 && range.upper >= range.lower)
+        if (range.lower == range.upper) return 0
+        val fraction = (ln(value.coerceIn(range.lower, range.upper).toDouble()) - ln(range.lower.toDouble())) /
+            ln(range.upper.toDouble() / range.lower)
+        return (fraction * steps).roundToInt().coerceIn(0, steps)
+    }
+
+    fun progressForExposure(value: Long, steps: Int, range: Range<Long>): Int {
+        require(steps > 0 && range.lower > 0L && range.upper >= range.lower)
+        if (range.lower == range.upper) return 0
+        val fraction = (ln(value.coerceIn(range.lower, range.upper).toDouble()) - ln(range.lower.toDouble())) /
+            ln(range.upper.toDouble() / range.lower)
+        return (fraction * steps).roundToInt().coerceIn(0, steps)
+    }
+
     fun shutterLabel(exposureNanos: Long): String {
         require(exposureNanos > 0L)
         val seconds = 1_000_000_000.0 / exposureNanos
