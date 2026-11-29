@@ -109,3 +109,7 @@ The WebView MediaRecorder retains chunks in a temporary session. A soft 128 MiB 
 ## Bounded media export
 
 Android export stages blobs in private cache in sequential 512 KiB chunks, checks the exact byte length and streams the staged file into MediaStore with a 64 KiB copy buffer. Failed publication deletes its partial gallery row; the client removes the staged file in a finally block. Android API 24–28 asks for legacy write permission. This reduces export duplication but does not yet replace the temporary recording buffer or make the in-app gallery durable.
+
+## Local gallery persistence
+
+The in-app gallery saves media blobs and capture metadata to IndexedDB on the local device. Object URLs are reconstructed on launch and released on removal or unmount. Writes and deletes are serialized, with visible storage failures. Gallery deletion removes the local record, not a separately exported MediaStore file. Browser/Android app-data clearing or storage eviction can remove these records; important media should still be exported. The current gallery restores blob references on startup, and long video capture is still memory-buffered.
