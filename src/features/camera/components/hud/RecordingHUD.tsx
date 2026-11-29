@@ -2,7 +2,7 @@ import { Circle, HardDrive, BatteryMedium, Thermometer, Pause } from "lucide-rea
 import { motion } from "framer-motion";
 
 type Props = {
-  elapsed: number;         // ms
+  elapsed: number;         // seconds
   paused: boolean;
   fps: number;
   bitrate: number;
@@ -14,8 +14,8 @@ type Props = {
   thermal: "nominal" | "fair" | "serious" | "critical";
 };
 
-function fmtTime(ms: number) {
-  const s = Math.floor(ms / 1000);
+function fmtTime(seconds: number) {
+  const s = Math.floor(seconds);
   const hh = Math.floor(s / 3600).toString().padStart(2, "0");
   const mm = Math.floor((s % 3600) / 60).toString().padStart(2, "0");
   const ss = (s % 60).toString().padStart(2, "0");
@@ -64,7 +64,7 @@ export function RecordingHUD(p: Props) {
         {p.storageGB != null && (
           <span className="flex items-center gap-1">
             <HardDrive className="h-3 w-3" />
-            {p.storageGB.toFixed(1)}GB
+            {p.storageGB.toFixed(1)}GB (حصة التطبيق)
             {remainingMin != null && <span className="text-white/50"> · ~{remainingMin}د</span>}
           </span>
         )}
@@ -75,7 +75,7 @@ export function RecordingHUD(p: Props) {
           </span>
         )}
         <span className={`flex items-center gap-1 ${thermalColor[p.thermal]}`}>
-          <Thermometer className="h-3 w-3" />
+          <Thermometer className="h-3 w-3" /> تقدير:
           {p.thermal === "nominal" ? "طبيعي" : p.thermal === "fair" ? "دافئ" : p.thermal === "serious" ? "حار" : "حرج"}
         </span>
       </div>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppLifecycle } from "@/features/platform/native";
 import type { Capture, Mode } from "../types";
 import type { RecordingSource } from "../engine/video/filteredStream";
-import { RecordingSession, recorderFormats } from "./recordingSession";
+import { RecordingSession, recorderFormats, recordingBudget } from "./recordingSession";
 
 type Args = {
   streamRef: React.RefObject<MediaStream | null>;
@@ -22,6 +22,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [recordingMime, setRecordingMime] = useState("");
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const argsRef = useRef({ mode, onCapture, createSource });
   argsRef.current = { mode, onCapture, createSource };
@@ -71,7 +72,8 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     const stream = prepared.stream;
     const hasAudio = stream.getAudioTracks().some(track => track.readyState === "live");
     const formats = recorderFormats(hasAudio).filter(m => MediaRecorder.isTypeSupported(m));
-    const session = new RecordingSession({ mode: argsRef.current.mode, createdAt: Date.now(), filter: prepared.filter });
+    const budget = recordingBudget((navigator as Navigator & { deviceMemory?: number }).deviceMemory);
+    const session = new RecordingSession({ mode: argsRef.current.mode, createdAt: Date.now(), filter: prepared.filter }, budget);
     // Some devices advertise a format but reject its encoder at construction.
     for (const mimeType of [...formats, ""]) {
       let rec: MediaRecorder | undefined;
@@ -82,7 +84,15 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
           ...(hasAudio ? { audioBitsPerSecond: 192_000 } : {}),
         });
         const active = rec;
-        active.ondataavailable = e => session.append(e.data);
+        let limitReached = false;
+        active.ondataavailable = e => {
+          if (session.append(e.data) && !limitReached && recorderRef.current === active && active.state !== "inactive") {
+            limitReached = true;
+            setRecordingError("تم بلوغ الحد الوقائي للتسجيل المؤقت؛ يتم إنهاء المقطع وحفظه داخل المعرض. ابدأ مقطعًا جديدًا بعد تصديره.");
+            try { active.stop(); clearTimer(); }
+            catch { reset(active); setRecordingError("تعذر إنهاء التسجيل عند الحد الوقائي"); }
+          }
+        };
         active.onerror = () => {
           session.discard();
           if (mounted.current && recorderRef.current === active) setRecordingError("توقف تسجيل الفيديو بسبب خطأ في الترميز");
@@ -112,6 +122,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
         active.start(1000);
         recorderRef.current = active;
         sourceRef.current = prepared;
+        setRecordingMime(active.mimeType || mimeType);
         setRecording(true); setPaused(false); setElapsed(0);
         runTimer();
         return;
@@ -161,5 +172,5 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     };
   }, [clearTimer]);
 
-  return { recording, paused, elapsed, start, stop, pause, resume, recordingError, dismissRecordingError };
+  return { recording, paused, elapsed, start, stop, pause, resume, recordingError, dismissRecordingError, recordingMime };
 }

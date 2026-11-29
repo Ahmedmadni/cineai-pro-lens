@@ -101,3 +101,7 @@ The activity is `fullSensor` and handles orientation changes itself
 (`configChanges`), so the camera stream is never torn down on rotation. The UI
 re-lays out through `useOrientation()`; `lockOrientation()` is available for
 modes that need a fixed frame.
+
+## Recording memory guard
+
+The WebView MediaRecorder retains chunks in a temporary session. A soft 128 MiB limit (256 MiB when deviceMemory reports at least 6 GB) stops the recorder and retains its final chunk rather than cutting the container. It is not a hard heap limit; the final chunk and existing gallery items add memory pressure. Long uninterrupted recording requires a separate native file-backed capture path. Browser storage quota and the thermal heuristic are estimates, not free disk space or sensor temperature.

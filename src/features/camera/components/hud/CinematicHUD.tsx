@@ -89,7 +89,7 @@ export function CinematicHUD(p: Props) {
       {/* System row */}
       <div className="flex items-center justify-between text-[10px] text-white/70">
         {p.storageGB != null ? (
-          <span className="flex items-center gap-1"><HardDrive className="h-3 w-3" />{p.storageGB.toFixed(1)}GB{remainingMin != null && ` · ~${remainingMin}د`}</span>
+          <span className="flex items-center gap-1"><HardDrive className="h-3 w-3" />{p.storageGB.toFixed(1)}GB (حصة التطبيق){remainingMin != null && ` · ~${remainingMin}د`}</span>
         ) : <span />}
         {p.batteryPct != null && (
           <span className={`flex items-center gap-1 ${p.batteryPct <= 15 ? "text-red-400" : ""}`}>
@@ -97,7 +97,7 @@ export function CinematicHUD(p: Props) {
           </span>
         )}
         <span className={`flex items-center gap-1 ${thermalColor[p.thermal]}`}>
-          <Thermometer className="h-3 w-3" />{thermalLabel(p.thermal)}
+          <Thermometer className="h-3 w-3" />تقدير: {thermalLabel(p.thermal)}
         </span>
       </div>
 
