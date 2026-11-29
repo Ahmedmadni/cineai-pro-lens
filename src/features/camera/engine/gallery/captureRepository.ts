@@ -1,11 +1,16 @@
+import { readRecordingFile, removeRecordingFile } from "../video/diskRecording";
 import type { Capture } from "../../types";
 
-export type StoredCapture = Omit<Capture, "url">;
+export type StoredCapture = Omit<Capture, "url" | "blob"> & { blob?: Blob; mime?: string };
 const DATABASE = "cineai-captures";
 const STORE = "captures";
 
 export function toStoredCapture(capture: Capture): StoredCapture {
   const { url: _url, ...record } = capture;
+  if (record.localFile) {
+    const { blob, ...metadata } = record;
+    return { ...metadata, mime: blob.type };
+  }
   return record;
 }
 export function mergeCaptures(current: Capture[], restored: Capture[], removed: ReadonlySet<string>): Capture[] {
@@ -47,7 +52,19 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
 }
 
 export const captureRepository = {
-  list: () => transact<StoredCapture[]>("readonly", store => store.getAll()),
+  async list(): Promise<Array<Omit<Capture, "url">>> {
+    const records = await transact<StoredCapture[]>("readonly", store => store.getAll());
+    const result: Array<Omit<Capture, "url">> = [];
+    for (const record of records) {
+      const blob = record.localFile ? await readRecordingFile(record.localFile, record.mime || "video/webm").catch(() => undefined) : record.blob;
+      if (blob?.size) result.push({ ...record, blob });
+    }
+    return result;
+  },
   save: (capture: Capture) => transact("readwrite", store => store.put(toStoredCapture(capture))),
-  remove: (id: string) => transact("readwrite", store => store.delete(id)),
+  async remove(id: string) {
+    const record = await transact<StoredCapture | undefined>("readonly", store => store.get(id));
+    await transact("readwrite", store => store.delete(id));
+    if (record?.localFile) await removeRecordingFile(record.localFile).catch(() => {});
+  },
 };
