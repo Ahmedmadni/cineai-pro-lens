@@ -79,7 +79,6 @@ class NativeRawActivity : AppCompatActivity() {
             scaleType = PreviewView.ScaleType.FIT_CENTER
         }
         root.addView(status)
-        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         val close = Button(this).apply { text = "رجوع"; setOnClickListener { requestClose() } }
         shutter = Button(this).apply { text = "التقاط DNG"; setOnClickListener { takeRaw() } }
@@ -87,9 +86,8 @@ class NativeRawActivity : AppCompatActivity() {
         retry = Button(this).apply { text = "إعادة تصدير DNG"; setOnClickListener { pendingFile?.let(::exportRaw) } }
         for (button in listOf(close, shutter, picker)) row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         formatButton = Button(this).apply { text = "DNG"; setOnClickListener { toggleFormat() } }
-        root.addView(formatButton)
-        root.addView(retry)
-        root.addView(row)
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(formatButton); addView(retry) }
+        NativeCameraChrome.attach(root, preview, tools, row, true)
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

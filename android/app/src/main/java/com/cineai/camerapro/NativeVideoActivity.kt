@@ -103,7 +103,6 @@ class NativeVideoActivity : AppCompatActivity() {
         savedDetails = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f; gravity = Gravity.CENTER }
         root.addView(status)
         root.addView(savedDetails)
-        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val settings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val videoOptions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -119,9 +118,8 @@ class NativeVideoActivity : AppCompatActivity() {
         stabilizationButton = Button(this).apply { text = "التثبيت: مغلق"; setOnClickListener { toggleStabilization() } }
         rangeButton = Button(this).apply { text = "SDR"; setOnClickListener { chooseDynamicRange() } }
         for (button in listOf(fpsButton, stabilizationButton, rangeButton)) videoOptions.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(videoOptions)
-        root.addView(settings)
-        root.addView(actions)
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(settings); addView(videoOptions) }
+        NativeCameraChrome.attach(root, preview, tools, actions, true)
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

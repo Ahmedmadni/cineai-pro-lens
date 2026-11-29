@@ -121,7 +121,6 @@ class NativePhotoActivity : AppCompatActivity() {
             scaleType = PreviewView.ScaleType.FIT_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
-        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f))
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         val close = Button(this).apply { text = "رجوع"; setOnClickListener { requestClose() } }
         flip = Button(this).apply { text = "تبديل"; isEnabled = false; setOnClickListener { switchCamera() } }
@@ -158,9 +157,7 @@ class NativePhotoActivity : AppCompatActivity() {
         adjustment.addView(lensInfoButton)
         adjustment.addView(lensInfoText)
         controls.addView(torch, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val tools = ScrollView(this).apply { isFillViewport = false; addView(adjustment) }
-        root.addView(tools, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(controls)
+        NativeCameraChrome.attach(root, preview, adjustment, controls, false)
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -413,6 +410,7 @@ class NativePhotoActivity : AppCompatActivity() {
             if (state != null) {
                 if (!zoom.isPressed) zoom.progress = (state.linearZoom * 100).toInt()
                 zoomLabel.text = String.format(Locale.US, "Zoom %.1fx", state.zoomRatio)
+                zoom.isEnabled = controlsReady && !saving && !manualApplying && state.maxZoomRatio > state.minZoomRatio
             }
         }
         controller.torchState.observe(this) { state ->

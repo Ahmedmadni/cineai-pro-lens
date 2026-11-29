@@ -169,3 +169,7 @@ The native RAW screen offers CameraX OUTPUT_FORMAT_RAW_JPEG only when the select
 ### Native JPEG LUT derivative
 
 The Pro panel offers an explicit LUT capture entry when a LUT is selected. The bridge transfers a validated RGB8 cube (2–33 edge, normal/multiply/screen/overlay/soft-light, intensity), matching the existing WebGL LUT texture ordering. On Android 10+, the native JPEG activity first saves the unchanged original, then creates a separate sRGB JPEG via software trilinear interpolation on a worker, capped at 8 megapixels for the derivative. This does not preserve original EXIF or apply the parametric web filter stack; no live native LUT preview, RAW mutation, HDR grading, or video LUT is claimed. Publication uses a pending MediaStore row and the original survives derivative failure. Larger cubes are rejected explicitly. Added JVM and TypeScript tests; Android CI/device validation remain required.
+
+### Native camera responsive layout and handoff
+
+JPEG, video and RAW use the same adaptive preview/tools/actions layout. Tools collapse to maximize the preview; landscape moves scrollable settings beside the viewfinder without replacing the preview view. Photo activity handles orientation configuration changes rather than recreating during capture; device rotation and capture orientation still require testing. Web camera acquisition promises now settle only after late tracks are rejected or the accepted stream is adopted; native handoff waits for those promises and stops again, and does not restart the web preview after unmount.
