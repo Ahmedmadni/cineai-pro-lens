@@ -13,6 +13,9 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.SeekBar
+import androidx.camera.core.TorchState
+import java.util.Locale
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -30,6 +33,13 @@ class NativePhotoActivity : AppCompatActivity() {
     private lateinit var shutter: Button
     private lateinit var flip: Button
     private lateinit var status: TextView
+    private lateinit var zoom: SeekBar
+    private lateinit var zoomLabel: TextView
+    private lateinit var exposure: SeekBar
+    private lateinit var exposureLabel: TextView
+    private lateinit var torch: Button
+    private var controlGeneration = 0
+    private var controlsReady = false
     private var saving = false
     private var bound = false
     private var front = false
@@ -64,6 +74,18 @@ class NativePhotoActivity : AppCompatActivity() {
         flip = Button(this).apply { text = "تبديل"; isEnabled = false; setOnClickListener { switchCamera() } }
         shutter = Button(this).apply { text = "التقاط"; isEnabled = false; setOnClickListener { takePhoto() } }
         for (button in listOf(close, shutter, flip)) controls.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val adjustment = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(8, 0, 8, 0) }
+        zoomLabel = TextView(this).apply { text = "Zoom"; setTextColor(Color.WHITE) }
+        zoom = SeekBar(this).apply { max = 100; isEnabled = false }
+        exposureLabel = TextView(this).apply { text = "EV"; setTextColor(Color.WHITE) }
+        exposure = SeekBar(this).apply { isEnabled = false }
+        torch = Button(this).apply { text = "المصباح"; isEnabled = false; setOnClickListener { toggleTorch() } }
+        adjustment.addView(zoomLabel)
+        adjustment.addView(zoom)
+        adjustment.addView(exposureLabel)
+        adjustment.addView(exposure)
+        controls.addView(torch, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(adjustment)
         root.addView(controls)
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
@@ -73,6 +95,7 @@ class NativePhotoActivity : AppCompatActivity() {
             isPinchToZoomEnabled = true
             imageCaptureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
         }
+        configureControls()
         ensurePermissions()
     }
 
@@ -107,26 +130,39 @@ class NativePhotoActivity : AppCompatActivity() {
             bound = true
             preview.previewStreamState.observe(this) { state ->
                 val streaming = state == PreviewView.StreamState.STREAMING
+                controlsReady = streaming
                 shutter.isEnabled = streaming && !saving
-                flip.isEnabled = !saving
+                flip.isEnabled = streaming && !saving
+                refreshControls()
                 if (streaming && !saving) status.text = "CameraX · اضغط للتركيز أو قرّب بإصبعين"
             }
         } catch (e: Exception) {
             status.text = "تعذر تشغيل الكاميرا الأصلية. يمكنك الرجوع للمحرك السابق."
+            bound = false
+            controlsReady = false
+            refreshControls()
             controller.unbind()
         }
     }
 
     private fun switchCamera() {
-        if (!bound || saving) return
+        if (!bound || saving || !controlsReady) return
         val old = front
+        controlGeneration++
+        controlsReady = false
+        refreshControls()
+        shutter.isEnabled = false
+        flip.isEnabled = false
         try {
             front = !front
             controller.cameraSelector = selector()
-            shutter.isEnabled = false
         } catch (e: Exception) {
             front = old
             runCatching { controller.cameraSelector = selector() }
+            controlsReady = preview.previewStreamState.value == PreviewView.StreamState.STREAMING
+            shutter.isEnabled = controlsReady
+            flip.isEnabled = controlsReady
+            refreshControls()
             status.text = "الكاميرا الأخرى غير متاحة"
         }
     }
@@ -136,6 +172,7 @@ class NativePhotoActivity : AppCompatActivity() {
         saving = true
         shutter.isEnabled = false
         flip.isEnabled = false
+        refreshControls()
         status.text = "جارٍ حفظ الصورة…"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "cineai-native-${System.currentTimeMillis()}.jpg")
@@ -161,7 +198,91 @@ class NativePhotoActivity : AppCompatActivity() {
         saving = false
         status.text = message
         shutter.isEnabled = preview.previewStreamState.value == PreviewView.StreamState.STREAMING
-        flip.isEnabled = bound
+        flip.isEnabled = bound && controlsReady
+        refreshControls()
+    }
+
+    private fun configureControls() {
+        controller.zoomState.observe(this) { state ->
+            if (state != null) {
+                if (!zoom.isPressed) zoom.progress = (state.linearZoom * 100).toInt()
+                zoomLabel.text = String.format(Locale.US, "Zoom %.1fx", state.zoomRatio)
+            }
+        }
+        controller.torchState.observe(this) { state ->
+            torch.text = if (state == TorchState.ON) "إطفاء المصباح" else "تشغيل المصباح"
+        }
+        zoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser && controlsReady && !saving) {
+                    val future = controller.setLinearZoom(progress / 100f)
+                    val generation = controlGeneration
+                    future.addListener({
+                        if (generation == controlGeneration && !isDestroyed) {
+                            runCatching { future.get() }
+                        }
+                    }, ContextCompat.getMainExecutor(this@NativePhotoActivity))
+                }
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {}
+        })
+        exposure.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) updateExposureLabel(progress)
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                if (!controlsReady || saving) return
+                val state = controller.cameraInfo?.exposureState ?: return
+                val control = controller.cameraControl ?: return
+                if (!state.isExposureCompensationSupported) return
+                val index = (state.exposureCompensationRange.lower + bar.progress)
+                    .coerceIn(state.exposureCompensationRange.lower, state.exposureCompensationRange.upper)
+                val generation = controlGeneration
+                exposure.isEnabled = false
+                val future = control.setExposureCompensationIndex(index)
+                future.addListener({
+                    if (generation != controlGeneration || isDestroyed) return@addListener
+                    runCatching { future.get() }.onFailure { status.text = "تعذر ضبط التعريض" }
+                    refreshControls()
+                }, ContextCompat.getMainExecutor(this@NativePhotoActivity))
+            }
+        })
+    }
+
+    private fun updateExposureLabel(progress: Int) {
+        val state = controller.cameraInfo?.exposureState ?: return
+        val index = state.exposureCompensationRange.lower + progress
+        exposureLabel.text = String.format(Locale.US, "EV %+.2f", index * state.exposureCompensationStep.toFloat())
+    }
+
+    private fun refreshControls() {
+        val info = if (controlsReady) controller.cameraInfo else null
+        val state = info?.exposureState
+        val enabled = controlsReady && !saving && info != null
+        zoom.isEnabled = enabled && controller.zoomState.value?.let { it.maxZoomRatio > it.minZoomRatio } == true
+        torch.isEnabled = enabled && info?.hasFlashUnit() == true
+        exposure.isEnabled = enabled && state?.isExposureCompensationSupported == true
+        if (state?.isExposureCompensationSupported == true) {
+            exposure.max = state.exposureCompensationRange.upper - state.exposureCompensationRange.lower
+            exposure.progress = state.exposureCompensationIndex - state.exposureCompensationRange.lower
+            updateExposureLabel(exposure.progress)
+        } else {
+            exposureLabel.text = "EV · غير متاح"
+        }
+    }
+
+    private fun toggleTorch() {
+        if (!controlsReady || saving || controller.cameraInfo?.hasFlashUnit() != true) return
+        val generation = controlGeneration
+        torch.isEnabled = false
+        val future = controller.enableTorch(controller.torchState.value != TorchState.ON)
+        future.addListener({
+            if (generation != controlGeneration || isDestroyed) return@addListener
+            runCatching { future.get() }.onFailure { status.text = "تعذر تشغيل المصباح" }
+            refreshControls()
+        }, ContextCompat.getMainExecutor(this))
     }
 
     override fun onDestroy() {

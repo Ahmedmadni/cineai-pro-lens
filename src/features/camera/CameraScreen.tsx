@@ -395,7 +395,7 @@ export function CameraScreen() {
   const nativeOpening = useRef(false);
   const [nativePhotoError, setNativePhotoError] = useState<string | null>(null);
   const launchNativePhoto = async () => {
-    if (nativeOpening.current || recording || busy) return;
+    if (nativeOpening.current || recording || busy || isVideo) return;
     nativeOpening.current = true;
     setNativePhotoError(null);
     setActiveTool(null);
@@ -1077,7 +1077,7 @@ export function CameraScreen() {
       )}
       {activeTool === "pro" && (
         <ProPanel
-          onNativePhoto={supportsNativePhoto() && !recording && !busy ? () => void launchNativePhoto() : undefined}
+          onNativePhoto={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto() : undefined}
           orientation={orientation}
           settings={settings}
           update={update}
