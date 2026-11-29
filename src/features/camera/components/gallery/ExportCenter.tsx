@@ -1,3 +1,4 @@
+import { saveMedia } from "@/features/platform/native";
 import { videoFormat } from "../../engine/video/videoFormat";
 // Wave C3 — Export center.
 // Format / quality / resolution / watermark / filename template, plus a live
@@ -72,14 +73,12 @@ export function ExportCenter({ capture, onClose }: Props) {
           blob = await encodeCanvas(c, { format, quality });
         } else {
 
-          blob = await (await fetch(capture.url)).blob();
+          blob = capture.blob;
         }
         report(0.85);
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `${name}.${isPhoto ? format : videoFormat(capture.blob.type).extension}`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        const extension = isPhoto ? format : videoFormat(blob.type).extension;
+        const result = await saveMedia({ blob, fileName: `${name}.${extension}`, mimeType: blob.type });
+        if (!result.ok) throw new Error(result.error || "تعذر تصدير الملف");
         report(1);
       },
     });

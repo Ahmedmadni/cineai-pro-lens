@@ -105,3 +105,7 @@ modes that need a fixed frame.
 ## Recording memory guard
 
 The WebView MediaRecorder retains chunks in a temporary session. A soft 128 MiB limit (256 MiB when deviceMemory reports at least 6 GB) stops the recorder and retains its final chunk rather than cutting the container. It is not a hard heap limit; the final chunk and existing gallery items add memory pressure. Long uninterrupted recording requires a separate native file-backed capture path. Browser storage quota and the thermal heuristic are estimates, not free disk space or sensor temperature.
+
+## Bounded media export
+
+Android export stages blobs in private cache in sequential 512 KiB chunks, checks the exact byte length and streams the staged file into MediaStore with a 64 KiB copy buffer. Failed publication deletes its partial gallery row; the client removes the staged file in a finally block. Android API 24–28 asks for legacy write permission. This reduces export duplication but does not yet replace the temporary recording buffer or make the in-app gallery durable.

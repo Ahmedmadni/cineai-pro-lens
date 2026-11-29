@@ -412,7 +412,7 @@ export function CameraScreen() {
     const format = videoFormat(cap.blob.type);
     const fileName = `cineai-${cap.type}-${cap.id.slice(0, 8)}.${isPhoto ? "jpg" : format.extension}`;
     try {
-      const blob = await (await fetch(cap.url)).blob();
+      const blob = cap.blob;
       const res = await saveMedia({
         blob,
         fileName,
