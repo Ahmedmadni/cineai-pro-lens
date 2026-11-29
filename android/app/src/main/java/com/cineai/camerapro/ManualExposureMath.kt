@@ -1,39 +1,38 @@
 package com.cineai.camerapro
 
-import android.util.Range
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
-/** Logarithmic slider mapping for manual sensor values. */
+/** Logarithmic slider mapping for manual sensor values; kept Android-free for JVM tests. */
 internal object ManualExposureMath {
-    fun isoAt(progress: Int, steps: Int, range: Range<Int>): Int {
-        require(steps > 0 && range.lower > 0 && range.upper >= range.lower)
+    fun isoAt(progress: Int, steps: Int, minimum: Int, maximum: Int): Int {
+        require(steps > 0 && minimum > 0 && maximum >= minimum)
         val fraction = progress.coerceIn(0, steps).toDouble() / steps
-        val value = exp(ln(range.lower.toDouble()) + fraction * ln(range.upper.toDouble() / range.lower))
-        return value.roundToInt().coerceIn(range.lower, range.upper)
+        val value = exp(ln(minimum.toDouble()) + fraction * ln(maximum.toDouble() / minimum))
+        return value.roundToInt().coerceIn(minimum, maximum)
     }
 
-    fun exposureAt(progress: Int, steps: Int, range: Range<Long>): Long {
-        require(steps > 0 && range.lower > 0L && range.upper >= range.lower)
+    fun exposureAt(progress: Int, steps: Int, minimum: Long, maximum: Long): Long {
+        require(steps > 0 && minimum > 0L && maximum >= minimum)
         val fraction = progress.coerceIn(0, steps).toDouble() / steps
-        val value = exp(ln(range.lower.toDouble()) + fraction * ln(range.upper.toDouble() / range.lower))
-        return value.toLong().coerceIn(range.lower, range.upper)
+        val value = exp(ln(minimum.toDouble()) + fraction * ln(maximum.toDouble() / minimum))
+        return value.toLong().coerceIn(minimum, maximum)
     }
 
-    fun progressForIso(value: Int, steps: Int, range: Range<Int>): Int {
-        require(steps > 0 && range.lower > 0 && range.upper >= range.lower)
-        if (range.lower == range.upper) return 0
-        val fraction = (ln(value.coerceIn(range.lower, range.upper).toDouble()) - ln(range.lower.toDouble())) /
-            ln(range.upper.toDouble() / range.lower)
+    fun progressForIso(value: Int, steps: Int, minimum: Int, maximum: Int): Int {
+        require(steps > 0 && minimum > 0 && maximum >= minimum)
+        if (minimum == maximum) return 0
+        val fraction = (ln(value.coerceIn(minimum, maximum).toDouble()) - ln(minimum.toDouble())) /
+            ln(maximum.toDouble() / minimum)
         return (fraction * steps).roundToInt().coerceIn(0, steps)
     }
 
-    fun progressForExposure(value: Long, steps: Int, range: Range<Long>): Int {
-        require(steps > 0 && range.lower > 0L && range.upper >= range.lower)
-        if (range.lower == range.upper) return 0
-        val fraction = (ln(value.coerceIn(range.lower, range.upper).toDouble()) - ln(range.lower.toDouble())) /
-            ln(range.upper.toDouble() / range.lower)
+    fun progressForExposure(value: Long, steps: Int, minimum: Long, maximum: Long): Int {
+        require(steps > 0 && minimum > 0L && maximum >= minimum)
+        if (minimum == maximum) return 0
+        val fraction = (ln(value.coerceIn(minimum, maximum).toDouble()) - ln(minimum.toDouble())) /
+            ln(maximum.toDouble() / minimum)
         return (fraction * steps).roundToInt().coerceIn(0, steps)
     }
 
