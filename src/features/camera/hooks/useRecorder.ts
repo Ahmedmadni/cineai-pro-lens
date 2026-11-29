@@ -1,3 +1,4 @@
+import { openDiskRecording } from "../engine/video/diskRecording";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppLifecycle } from "@/features/platform/native";
 import type { Capture, Mode } from "../types";
@@ -19,6 +20,8 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
   const sourceRef = useRef<RecordingSource | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mounted = useRef(true);
+  const starting = useRef(false);
+  const generation = useRef(0);
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -44,9 +47,9 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     if (mounted.current) { setRecording(false); setPaused(false); }
   }, [clearTimer]);
 
-  const start = useCallback(() => {
+  const start = useCallback(async () => {
     // Keep the lock until the final dataavailable + stop events complete.
-    if (recorderRef.current) return;
+    if (recorderRef.current || starting.current) return;
     setRecordingError(null);
     const original = streamRef.current;
     if (!original || !original.getVideoTracks().some(track => track.readyState === "live")) {
@@ -55,6 +58,16 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     }
     if (typeof MediaRecorder === "undefined") {
       setRecordingError("تسجيل الفيديو غير متاح في محرك الجهاز الحالي");
+      return;
+    }
+    starting.current = true;
+    const request = ++generation.current;
+    // Open before recording, so unsupported OPFS can safely fall back to RAM.
+    const disk = await openDiskRecording().catch(() => null);
+    starting.current = false;
+    if (!mounted.current || request !== generation.current || streamRef.current !== original ||
+        document.hidden || !original.getVideoTracks().some(t => t.readyState === "live")) {
+      await disk?.discard();
       return;
     }
     let prepared: RecordingSource;
@@ -66,6 +79,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
         }
       }) ?? { stream: original, filter: "بدون فلتر", dispose() {} };
     } catch (error) {
+      void disk?.discard();
       setRecordingError(error instanceof Error ? error.message : "تعذر تجهيز الفيديو المعالج");
       return;
     }
@@ -86,22 +100,27 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
         const active = rec;
         let limitReached = false;
         active.ondataavailable = e => {
-          if (session.append(e.data) && !limitReached && recorderRef.current === active && active.state !== "inactive") {
+          if ((disk ? disk.append(e.data) : session.append(e.data)) && !limitReached && recorderRef.current === active && active.state !== "inactive") {
             limitReached = true;
-            setRecordingError("تم بلوغ الحد الوقائي للتسجيل المؤقت؛ يتم إنهاء المقطع وحفظه داخل المعرض. ابدأ مقطعًا جديدًا بعد تصديره.");
+            setRecordingError(disk ? "التخزين أبطأ من التسجيل؛ يتم إنهاء المقطع لحمايته." : "تم بلوغ الحد الوقائي للتسجيل المؤقت؛ يتم إنهاء المقطع وحفظه داخل المعرض.");
             try { active.stop(); clearTimer(); }
             catch { reset(active); setRecordingError("تعذر إنهاء التسجيل عند الحد الوقائي"); }
           }
         };
         active.onerror = () => {
           session.discard();
+          void disk?.discard();
           if (mounted.current && recorderRef.current === active) setRecordingError("توقف تسجيل الفيديو بسبب خطأ في الترميز");
           try { if (active.state !== "inactive") active.stop(); } catch { /* recorder already failed */ }
           reset(active);
         };
-        active.onstop = () => {
+        active.onstop = async () => {
+          clearTimer();
+          sourceRef.current?.dispose();
+          let blob: Blob | null;
+          try { blob = disk ? await disk.finish(active.mimeType) : session.finish(active.mimeType); }
+          catch { reset(active); if (mounted.current) setRecordingError("تعذر إنهاء كتابة الفيديو على التخزين المحلي"); return; }
           const isCurrent = recorderRef.current === active;
-          const blob = session.finish(active.mimeType);
           reset(active);
           if (!mounted.current || !isCurrent) return;
           if (!blob) {
@@ -111,7 +130,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
           const url = URL.createObjectURL(blob);
           try {
             argsRef.current.onCapture({
-              id: crypto.randomUUID(), type: "video", url, blob,
+              id: crypto.randomUUID(), type: "video", url, blob, ...(disk ? { localFile: disk.name } : {}),
               filter: session.metadata.filter, mode: session.metadata.mode, createdAt: session.metadata.createdAt,
             });
           } catch {
@@ -131,11 +150,13 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
       }
     }
     session.discard();
+    void disk?.discard();
     prepared.dispose();
     setRecordingError("تعذر بدء تسجيل الفيديو بالإعدادات الحالية");
   }, [streamRef, bitrate, reset, runTimer, clearTimer]);
 
   const stop = useCallback(() => {
+    generation.current++;
     const rec = recorderRef.current;
     if (!rec || rec.state === "inactive") return;
     try { rec.stop(); clearTimer(); }
@@ -161,6 +182,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     mounted.current = true;
     return () => {
       mounted.current = false;
+      generation.current++;
       clearTimer();
       const rec = recorderRef.current;
       recorderRef.current = null;
