@@ -2,7 +2,7 @@
 
 The product ships as a real Android application. The React/TypeScript camera app
 is the entire experience; Android provides the shell, permissions, and hardware
-bridges. **Everything stays on-device** — no accounts, no database, no cloud.
+bridges. Core capture, processing and gallery stay on-device without accounts or a database. Android photo coaching uses local exposure and sharpness heuristics; the optional online web coach uses a server.
 
 ## Architecture
 
@@ -51,8 +51,7 @@ Runtime status is visible in the developer dashboard (`Ctrl+Shift+K` → `native
 Declared in `android/app/src/main/AndroidManifest.xml`: CAMERA, RECORD_AUDIO,
 MODIFY_AUDIO_SETTINGS, VIBRATE, WAKE_LOCK, READ_MEDIA_IMAGES/VIDEO (API 33+),
 legacy storage capped by `maxSdkVersion`. Runtime prompts are triggered from JS
-through `requestPermissions()`; the WebView grant is auto-approved by
-`MainActivity` once the OS has granted the app.
+through `getUserMedia()` and Capacitor's original BridgeWebChromeClient, which handles the OS permission prompt and file chooser.
 
 ## Build (APK / AAB)
 
@@ -69,10 +68,7 @@ bun run android:build:release   # release AAB → android/app/build/outputs/bund
 bun run android:clean           # gradle clean
 ```
 
-`android:sync` runs three steps: `vite build`, then
-`scripts/prerender-static.mjs` (renders `/` and `/camera` into real HTML files
-so the WebView bundle works fully offline), then `cap sync android`, which
-copies `dist/client` into `android/app/src/main/assets/public`.
+`android:sync` runs `scripts/build-android-web.mjs` (a separate Nitro build using the node-server preset), then prerenders `/`, `/camera` and `/plugins` and verifies the referenced local assets in `dist/client`. Finally, `cap sync android` copies that directory into `android/app/src/main/assets/public`. The temporary server is used only during the build; no server is required for core Android camera features.
 
 ### Release signing
 
@@ -90,7 +86,7 @@ uploaded. Release builds enable R8 shrinking with rules in
 ### CI
 
 `.github/workflows/android-apk.yml` builds a debug APK on demand
-(`workflow_dispatch`) or on a `v*` tag and uploads it as a build artifact.
+(`workflow_dispatch`), branch pushes or on a `v*` tag and uploads it as a build artifact.
 
 Targets: `minSdk 24`, `compileSdk`/`targetSdk 36`, Java/Kotlin 21, AAB with
 language/density/ABI splits.

@@ -69,13 +69,20 @@ class MediaStorePlugin : Plugin() {
             val uri = resolver.insert(collection, values)
                 ?: run { call.reject("INSERT_FAILED"); return }
 
-            resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                ?: run { call.reject("STREAM_FAILED"); return }
+            try {
+                val output = resolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("STREAM_FAILED")
+                output.use { it.write(bytes) }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    values.clear()
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    check(resolver.update(uri, values, null, null) > 0) { "PUBLISH_FAILED" }
+                }
+            } catch (e: Exception) {
+                // Never leave a partial or permanently pending gallery item.
+                runCatching { resolver.delete(uri, null, null) }
+                throw e
             }
 
             call.resolve(JSObject().put("uri", uri.toString()).put("fileName", fileName))

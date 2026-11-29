@@ -4,8 +4,6 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
-import android.webkit.PermissionRequest
-import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -19,7 +17,7 @@ import com.getcapacitor.BridgeActivity
  * remains the whole experience. This activity only provides
  *  - immersive, cutout-aware fullscreen,
  *  - hardware accelerated WebView with media/camera capture enabled,
- *  - auto-granting of already-OS-approved camera/mic to the WebView,
+ *  - camera/mic permission handling via Capacitor's BridgeWebChromeClient,
  *  - a MediaStore bridge plugin for gallery export.
  */
 class MainActivity : BridgeActivity() {
@@ -64,24 +62,9 @@ class MainActivity : BridgeActivity() {
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         webView.setBackgroundColor(0xFF0B0B0D.toInt())
 
-        // Grant camera/mic to our own bundled origin once Android has granted them
-        // to the app. Runtime permission prompting itself is handled from JS.
-        val delegate = webView.webChromeClient
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    val allowed = request.resources.filter {
-                        it == PermissionRequest.RESOURCE_VIDEO_CAPTURE ||
-                            it == PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                    }.toTypedArray()
-                    if (allowed.isNotEmpty()) request.grant(allowed) else request.deny()
-                }
-            }
+        // Keep Capacitor's own Chrome client: it requests Android runtime
+        // permissions and handles file chooser callbacks and WebView grants.
 
-            override fun onPermissionRequestCanceled(request: PermissionRequest) {
-                delegate?.onPermissionRequestCanceled(request)
-            }
-        }
     }
 
     /** Keep the screen awake while the JS layer asks for it (recording/processing). */

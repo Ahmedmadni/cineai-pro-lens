@@ -20,9 +20,10 @@ export function measureSharpness(img: ImageData): number {
       sum += lap; sumSq += lap * lap; n++;
     }
   }
+  if (!n) return 0;
   const mean = sum / n;
   const variance = sumSq / n - mean * mean;
-  return Math.min(1, variance / 2000);
+  return Math.max(0, Math.min(1, variance / 2000));
 }
 
 export function scoreCapture(img: ImageData, faces = 0): QualityScore {
