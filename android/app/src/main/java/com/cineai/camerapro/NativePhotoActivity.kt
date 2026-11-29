@@ -1,6 +1,9 @@
 package com.cineai.camerapro
 
 import android.Manifest
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
+import android.util.Range
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -15,6 +18,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.SeekBar
 import androidx.camera.core.TorchState
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import java.util.Locale
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
@@ -27,6 +34,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /** Opt-in native JPEG camera. No WebView stream or internet is used here. */
+@OptIn(ExperimentalCamera2Interop::class)
 class NativePhotoActivity : AppCompatActivity() {
     private lateinit var preview: PreviewView
     private lateinit var controller: LifecycleCameraController
@@ -38,15 +46,30 @@ class NativePhotoActivity : AppCompatActivity() {
     private lateinit var exposure: SeekBar
     private lateinit var exposureLabel: TextView
     private lateinit var torch: Button
+    private lateinit var manualButton: Button
+    private lateinit var iso: SeekBar
+    private lateinit var isoLabel: TextView
+    private lateinit var shutterSpeed: SeekBar
+    private lateinit var shutterLabel: TextView
+    private var isoRange: Range<Int>? = null
+    private var shutterRange: Range<Long>? = null
+    private var manualSupported = false
+    private var manualEnabled = false
+    private var manualApplying = false
+    private var selectedIso = 200
+    private var selectedShutterNs = 16_666_667L
     private var controlGeneration = 0
     private var controlsReady = false
     private var saving = false
     private var bound = false
+    private var initializing = false
+    private var hasFront = false
+    private var hasBack = false
     private var front = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        front = savedInstanceState?.getBoolean("front") ?: intent.getBooleanExtra("front", false)
+        front = if (savedInstanceState?.containsKey("front") == true) savedInstanceState.getBoolean("front") else intent.getBooleanExtra("front", false)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
@@ -80,10 +103,20 @@ class NativePhotoActivity : AppCompatActivity() {
         exposureLabel = TextView(this).apply { text = "EV"; setTextColor(Color.WHITE) }
         exposure = SeekBar(this).apply { isEnabled = false }
         torch = Button(this).apply { text = "المصباح"; isEnabled = false; setOnClickListener { toggleTorch() } }
+        manualButton = Button(this).apply { text = "تفعيل التحكم اليدوي"; isEnabled = false; setOnClickListener { toggleManualExposure() } }
+        isoLabel = TextView(this).apply { text = "ISO · غير متاح"; setTextColor(Color.WHITE) }
+        iso = SeekBar(this).apply { max = 100; isEnabled = false }
+        shutterLabel = TextView(this).apply { text = "Shutter · غير متاح"; setTextColor(Color.WHITE) }
+        shutterSpeed = SeekBar(this).apply { max = 100; isEnabled = false }
         adjustment.addView(zoomLabel)
         adjustment.addView(zoom)
         adjustment.addView(exposureLabel)
         adjustment.addView(exposure)
+        adjustment.addView(manualButton)
+        adjustment.addView(isoLabel)
+        adjustment.addView(iso)
+        adjustment.addView(shutterLabel)
+        adjustment.addView(shutterSpeed)
         controls.addView(torch, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(adjustment)
         root.addView(controls)
@@ -96,6 +129,7 @@ class NativePhotoActivity : AppCompatActivity() {
             imageCaptureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
         }
         configureControls()
+        configureManualSliders()
         ensurePermissions()
     }
 
@@ -122,7 +156,31 @@ class NativePhotoActivity : AppCompatActivity() {
     private fun selector() = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
 
     private fun bindCamera() {
-        if (bound || isFinishing || isDestroyed) return
+        if (bound || initializing || isFinishing || isDestroyed) return
+        initializing = true
+        status.text = "جارٍ تهيئة CameraX…"
+        val initialized = controller.initializationFuture
+        initialized.addListener({
+            initializing = false
+            if (isFinishing || isDestroyed) return@addListener
+            try {
+                initialized.get()
+                hasFront = controller.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+                hasBack = controller.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+                if (!hasFront && !hasBack) {
+                    status.text = "لا توجد كاميرا مدعومة"
+                    return@addListener
+                }
+                if (front && !hasFront) front = false
+                if (!front && !hasBack) front = true
+                attachCamera()
+            } catch (e: Exception) {
+                status.text = "تعذرت تهيئة CameraX. يمكنك الرجوع للمحرك السابق."
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun attachCamera() {
         try {
             controller.cameraSelector = selector()
             controller.bindToLifecycle(this)
@@ -132,8 +190,9 @@ class NativePhotoActivity : AppCompatActivity() {
                 val streaming = state == PreviewView.StreamState.STREAMING
                 controlsReady = streaming
                 shutter.isEnabled = streaming && !saving
-                flip.isEnabled = streaming && !saving
+                flip.isEnabled = streaming && !saving && hasFront && hasBack
                 refreshControls()
+                if (streaming && !saving) loadManualCapabilities()
                 if (streaming && !saving) status.text = "CameraX · اضغط للتركيز أو قرّب بإصبعين"
             }
         } catch (e: Exception) {
@@ -146,7 +205,19 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     private fun switchCamera() {
-        if (!bound || saving || !controlsReady) return
+        if (!bound || saving || !controlsReady || !hasFront || !hasBack) return
+        if (manualEnabled) {
+            setAutoExposure { success ->
+                if (success) performCameraSwitch()
+                else status.text = "تعذر إلغاء التحكم اليدوي؛ لم يتم تبديل الكاميرا"
+            }
+            return
+        }
+        performCameraSwitch()
+    }
+
+    private fun performCameraSwitch() {
+        if (!bound || saving || !controlsReady || !hasFront || !hasBack) return
         val old = front
         controlGeneration++
         controlsReady = false
@@ -161,14 +232,14 @@ class NativePhotoActivity : AppCompatActivity() {
             runCatching { controller.cameraSelector = selector() }
             controlsReady = preview.previewStreamState.value == PreviewView.StreamState.STREAMING
             shutter.isEnabled = controlsReady
-            flip.isEnabled = controlsReady
+            flip.isEnabled = controlsReady && hasFront && hasBack
             refreshControls()
             status.text = "الكاميرا الأخرى غير متاحة"
         }
     }
 
     private fun takePhoto() {
-        if (!bound || saving || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
+        if (!bound || !controlsReady || saving || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
         saving = true
         shutter.isEnabled = false
         flip.isEnabled = false
@@ -198,7 +269,7 @@ class NativePhotoActivity : AppCompatActivity() {
         saving = false
         status.text = message
         shutter.isEnabled = preview.previewStreamState.value == PreviewView.StreamState.STREAMING
-        flip.isEnabled = bound && controlsReady
+        flip.isEnabled = bound && controlsReady && hasFront && hasBack
         refreshControls()
     }
 
@@ -262,8 +333,12 @@ class NativePhotoActivity : AppCompatActivity() {
         val state = info?.exposureState
         val enabled = controlsReady && !saving && info != null
         zoom.isEnabled = enabled && controller.zoomState.value?.let { it.maxZoomRatio > it.minZoomRatio } == true
-        torch.isEnabled = enabled && info?.hasFlashUnit() == true
-        exposure.isEnabled = enabled && state?.isExposureCompensationSupported == true
+        torch.isEnabled = enabled && !manualEnabled && info?.hasFlashUnit() == true
+        exposure.isEnabled = enabled && !manualEnabled && state?.isExposureCompensationSupported == true
+        manualButton.isEnabled = enabled && manualSupported && !manualApplying
+        manualButton.text = when { !manualSupported -> "التحكم اليدوي غير مدعوم"; manualEnabled -> "العودة إلى التعريض التلقائي"; else -> "تفعيل التحكم اليدوي" }
+        iso.isEnabled = enabled && manualEnabled && !manualApplying
+        shutterSpeed.isEnabled = enabled && manualEnabled && !manualApplying
         if (state?.isExposureCompensationSupported == true) {
             exposure.max = state.exposureCompensationRange.upper - state.exposureCompensationRange.lower
             exposure.progress = state.exposureCompensationIndex - state.exposureCompensationRange.lower
@@ -271,6 +346,150 @@ class NativePhotoActivity : AppCompatActivity() {
         } else {
             exposureLabel.text = "EV · غير متاح"
         }
+    }
+
+
+    private fun loadManualCapabilities() {
+        try {
+            val info = controller.cameraInfo ?: return
+            val camera2 = Camera2CameraInfo.from(info)
+            val capabilities = camera2.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            val isoSupported = camera2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            val shutterSupported = camera2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            val supportsManual = capabilities?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
+            manualSupported = supportsManual && isoSupported != null && shutterSupported != null &&
+                isoSupported.lower > 0 && isoSupported.upper >= isoSupported.lower &&
+                shutterSupported.lower > 0L && shutterSupported.upper >= shutterSupported.lower
+            isoRange = if (manualSupported) isoSupported else null
+            shutterRange = if (manualSupported) shutterSupported else null
+            if (manualSupported) {
+                val isoBounds = isoRange!!
+                val shutterBounds = shutterRange!!
+                selectedIso = 200.coerceIn(isoBounds.lower, isoBounds.upper)
+                selectedShutterNs = 16_666_667L.coerceIn(shutterBounds.lower, shutterBounds.upper)
+                iso.progress = ManualExposureMath.progressForIso(selectedIso, 100, isoBounds.lower, isoBounds.upper)
+                shutterSpeed.progress = ManualExposureMath.progressForExposure(selectedShutterNs, 100, shutterBounds.lower, shutterBounds.upper)
+                updateManualLabels()
+            } else {
+                isoLabel.text = "ISO · غير مدعوم"
+                shutterLabel.text = "Shutter · غير مدعوم"
+            }
+        } catch (_: Exception) {
+            manualSupported = false
+            isoRange = null
+            shutterRange = null
+            isoLabel.text = "ISO · غير متاح"
+            shutterLabel.text = "Shutter · غير متاح"
+        }
+        refreshControls()
+    }
+
+    private fun updateManualLabels() {
+        val isoBounds = isoRange ?: return
+        val shutterBounds = shutterRange ?: return
+        selectedIso = ManualExposureMath.isoAt(iso.progress, 100, isoBounds.lower, isoBounds.upper)
+        selectedShutterNs = ManualExposureMath.exposureAt(shutterSpeed.progress, 100, shutterBounds.lower, shutterBounds.upper)
+        isoLabel.text = "ISO $selectedIso"
+        shutterLabel.text = "Shutter ${ManualExposureMath.shutterLabel(selectedShutterNs)}"
+    }
+
+    private fun toggleManualExposure() {
+        if (!controlsReady || saving || manualApplying || !manualSupported) return
+        if (manualEnabled) {
+            setAutoExposure { success ->
+                status.text = if (success) "عاد التعريض التلقائي" else "تعذر إعادة التعريض التلقائي"
+            }
+        } else {
+            updateManualLabels()
+            applyManualExposure(selectedIso, selectedShutterNs) { success ->
+                status.text = if (success) "التحكم اليدوي نشط · ISO $selectedIso · ${ManualExposureMath.shutterLabel(selectedShutterNs)}"
+                    else "هذا الجهاز لم يقبل إعدادات ISO أو الغالق اليدوية"
+                refreshControls()
+            }
+        }
+    }
+
+    private fun applyManualExposure(isoValue: Int, exposureNs: Long, done: (Boolean) -> Unit) {
+        val control = controller.cameraControl
+        if (!controlsReady || control == null) { done(false); return }
+        val options = CaptureRequestOptions.Builder()
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+            .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, isoValue)
+            .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs)
+            .build()
+        manualApplying = true
+        refreshControls()
+        try {
+            val future = Camera2CameraControl.from(control).setCaptureRequestOptions(options)
+            future.addListener({
+                val success = runCatching { future.get(); true }.getOrDefault(false)
+                if (isDestroyed) return@addListener
+                manualApplying = false
+                if (success) manualEnabled = true
+                done(success)
+                refreshControls()
+            }, ContextCompat.getMainExecutor(this))
+        } catch (_: Exception) {
+            manualApplying = false
+            done(false)
+            refreshControls()
+        }
+    }
+
+    private fun setAutoExposure(done: (Boolean) -> Unit) {
+        val control = controller.cameraControl
+        if (!controlsReady || control == null) { done(false); return }
+        manualApplying = true
+        refreshControls()
+        try {
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                .build()
+            val future = Camera2CameraControl.from(control).setCaptureRequestOptions(options)
+            future.addListener({
+                val success = runCatching { future.get(); true }.getOrDefault(false)
+                if (isDestroyed) return@addListener
+                manualApplying = false
+                if (success) manualEnabled = false
+                done(success)
+                refreshControls()
+            }, ContextCompat.getMainExecutor(this))
+        } catch (_: Exception) {
+            manualApplying = false
+            done(false)
+            refreshControls()
+        }
+    }
+
+    private fun configureManualSliders() {
+        iso.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) updateManualLabels()
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                if (manualEnabled && controlsReady && !saving) {
+                    updateManualLabels()
+                    applyManualExposure(selectedIso, selectedShutterNs) { ok ->
+                        if (!ok) status.text = "تعذر تطبيق ISO على هذا الحساس"
+                    }
+                }
+            }
+        })
+        shutterSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) updateManualLabels()
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                if (manualEnabled && controlsReady && !saving) {
+                    updateManualLabels()
+                    applyManualExposure(selectedIso, selectedShutterNs) { ok ->
+                        if (!ok) status.text = "تعذر تطبيق سرعة الغالق على هذا الحساس"
+                    }
+                }
+            }
+        })
     }
 
     private fun toggleTorch() {
@@ -286,7 +505,12 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        if (::controller.isInitialized) controller.unbind()
+        controlGeneration++
+        controlsReady = false
+        if (::controller.isInitialized) {
+            preview.controller = null
+            controller.unbind()
+        }
         super.onDestroy()
     }
 }
