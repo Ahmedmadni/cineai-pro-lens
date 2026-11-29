@@ -113,3 +113,9 @@ Android export stages blobs in private cache in sequential 512 KiB chunks, check
 ## Local gallery persistence
 
 The in-app gallery saves media blobs and capture metadata to IndexedDB on the local device. Object URLs are reconstructed on launch and released on removal or unmount. Writes and deletes are serialized, with visible storage failures. Gallery deletion removes the local record, not a separately exported MediaStore file. Browser/Android app-data clearing or storage eviction can remove these records; important media should still be exported. The current gallery restores blob references on startup, and long video capture is still memory-buffered.
+
+## File-backed recording (OPFS)
+
+When the runtime supports OPFS writable files, MediaRecorder chunks are written sequentially to a private origin file and the gallery stores only its reference and metadata. A 16 MiB pending-write soft limit finalizes the recording if storage falls behind. Unsupported runtimes retain the conservative in-memory path. Disk errors surface to the user; interrupted/abandoned OPFS files may require later cleanup. This is still MediaRecorder/WebView, not CameraX; long-session and restart tests on real Android hardware remain necessary.
+
+Finalization persists gallery metadata before publishing a capture to React, including normal camera-route teardown. Storage failures stop the active owner and are surfaced; arbitrary process death during recording can still leave abandoned files, which are not silently deleted or presented as playable recordings.

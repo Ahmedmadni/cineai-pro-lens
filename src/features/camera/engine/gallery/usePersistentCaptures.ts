@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { removeRecordingFile } from "../video/diskRecording";
 import type { Capture } from "../../types";
 import { captureRepository, mergeCaptures } from "./captureRepository";
 
@@ -50,7 +51,12 @@ export function usePersistentCaptures() {
   const removeCapture = useCallback(async (id: string) => {
     removed.current.add(id);
     try {
-      await enqueue(() => captureRepository.remove(id));
+      const localFile = items.current.find(c => c.id === id)?.localFile;
+      await enqueue(async () => {
+        await captureRepository.remove(id);
+        // Also handle a file whose metadata write failed before removal.
+        if (localFile) await removeRecordingFile(localFile).catch(() => {});
+      });
       if (!mounted.current) return false;
       const capture = items.current.find(c => c.id === id);
       if (capture) URL.revokeObjectURL(capture.url);

@@ -23,6 +23,8 @@ export type Capture = {
   type: "photo" | "video";
   url: string;
   blob: Blob;
+  /** OPFS backing file, retained until local gallery deletion. */
+  localFile?: string;
   filter: string;
   mode: Mode;
   createdAt: number;
