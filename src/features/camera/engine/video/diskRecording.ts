@@ -25,13 +25,14 @@ export class DiskChunkQueue {
   private pending = 0;
   private failure: unknown;
   private closed = false;
-  constructor(private writer: { write(data: Blob): Promise<void> }, private limit = QUEUE_LIMIT) {}
+  constructor(private writer: { write(data: Blob): Promise<void> }, private limit = QUEUE_LIMIT, private onFailure?: (error: unknown) => void) {}
   append(chunk: Blob): boolean {
     if (this.closed || !chunk.size) return false;
+    if (this.failure) return true;
     this.pending += chunk.size;
     this.tail = this.tail.then(async () => {
       try { if (!this.failure) await this.writer.write(chunk); }
-      catch (error) { this.failure = error; }
+      catch (error) { this.failure = error; try { this.onFailure?.(error); } catch { /* preserve storage failure */ } }
       finally { this.pending -= chunk.size; }
     });
     return this.pending >= this.limit;
@@ -43,7 +44,7 @@ export class DiskChunkQueue {
   }
 }
 
-export async function openDiskRecording() {
+export async function openDiskRecording(onFailure?: (error: unknown) => void) {
   const root = await directory();
   const name = PREFIX + crypto.randomUUID() + ".capture";
   let writer: FileSystemWritableFileStream;
@@ -54,7 +55,7 @@ export async function openDiskRecording() {
     await root.removeEntry(name).catch(() => {});
     throw error;
   }
-  const queue = new DiskChunkQueue(writer);
+  const queue = new DiskChunkQueue(writer, QUEUE_LIMIT, onFailure);
   let bytes = 0, mime = "", settled = false;
   return {
     name,

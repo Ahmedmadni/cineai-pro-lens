@@ -1,3 +1,4 @@
+import { captureRepository } from "../engine/gallery/captureRepository";
 import { openDiskRecording } from "../engine/video/diskRecording";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppLifecycle } from "@/features/platform/native";
@@ -18,6 +19,7 @@ type Args = {
 export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource }: Args) {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const sourceRef = useRef<RecordingSource | null>(null);
+  const discardRef = useRef<(() => void) | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mounted = useRef(true);
   const starting = useRef(false);
@@ -41,6 +43,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
   const reset = useCallback((rec: MediaRecorder) => {
     if (recorderRef.current !== rec) return;
     recorderRef.current = null;
+    discardRef.current = null;
     sourceRef.current?.dispose();
     sourceRef.current = null;
     clearTimer();
@@ -63,7 +66,13 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     starting.current = true;
     const request = ++generation.current;
     // Open before recording, so unsupported OPFS can safely fall back to RAM.
-    const disk = await openDiskRecording().catch(() => null);
+    let owner: MediaRecorder | null = null;
+    const disk = await openDiskRecording(() => {
+      if (!owner || recorderRef.current !== owner) return;
+      if (mounted.current) setRecordingError("تعذرت كتابة الفيديو على التخزين المحلي");
+      try { if (owner.state !== "inactive") owner.stop(); clearTimer(); }
+      catch { discardRef.current?.(); reset(owner); }
+    }).catch(() => null);
     starting.current = false;
     if (!mounted.current || request !== generation.current || streamRef.current !== original ||
         document.hidden || !original.getVideoTracks().some(t => t.readyState === "live")) {
@@ -75,7 +84,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
       prepared = argsRef.current.createSource?.(original, () => {
         const rec = recorderRef.current;
         if (rec && rec.state !== "inactive") {
-          try { rec.stop(); clearTimer(); } catch { reset(rec); }
+          try { rec.stop(); clearTimer(); } catch { discardRef.current?.(); reset(rec); }
         }
       }) ?? { stream: original, filter: "بدون فلتر", dispose() {} };
     } catch (error) {
@@ -99,47 +108,66 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
         });
         const active = rec;
         let limitReached = false;
+        let failed = false;
+        const discard = () => { failed = true; session.discard(); void disk?.discard(); };
         active.ondataavailable = e => {
+          if (failed) return;
           if ((disk ? disk.append(e.data) : session.append(e.data)) && !limitReached && recorderRef.current === active && active.state !== "inactive") {
             limitReached = true;
             setRecordingError(disk ? "التخزين أبطأ من التسجيل؛ يتم إنهاء المقطع لحمايته." : "تم بلوغ الحد الوقائي للتسجيل المؤقت؛ يتم إنهاء المقطع وحفظه داخل المعرض.");
             try { active.stop(); clearTimer(); }
-            catch { reset(active); setRecordingError("تعذر إنهاء التسجيل عند الحد الوقائي"); }
+            catch { discard(); reset(active); setRecordingError("تعذر إنهاء التسجيل عند الحد الوقائي"); }
           }
         };
         active.onerror = () => {
-          session.discard();
-          void disk?.discard();
+          discard();
           if (mounted.current && recorderRef.current === active) setRecordingError("توقف تسجيل الفيديو بسبب خطأ في الترميز");
           try { if (active.state !== "inactive") active.stop(); } catch { /* recorder already failed */ }
           reset(active);
         };
         active.onstop = async () => {
-          clearTimer();
-          sourceRef.current?.dispose();
+          if (failed) return;
+          // Only the owner may affect the live UI or dispose its source.
+          if (recorderRef.current === active) clearTimer();
+          prepared.dispose();
           let blob: Blob | null;
           try { blob = disk ? await disk.finish(active.mimeType) : session.finish(active.mimeType); }
-          catch { reset(active); if (mounted.current) setRecordingError("تعذر إنهاء كتابة الفيديو على التخزين المحلي"); return; }
-          const isCurrent = recorderRef.current === active;
-          reset(active);
-          if (!mounted.current || !isCurrent) return;
-          if (!blob) {
-            setRecordingError(current => current ?? "لم ينتج التسجيل ملف فيديو صالحًا");
+          catch {
+            const current = recorderRef.current === active;
+            reset(active);
+            if (mounted.current && current) setRecordingError("تعذر إنهاء كتابة الفيديو على التخزين المحلي");
             return;
           }
+          const current = recorderRef.current === active;
+          if (!blob) {
+            reset(active);
+            if (mounted.current && current) setRecordingError(previous => previous ?? "لم ينتج التسجيل ملف فيديو صالحًا");
+            return;
+          }
+          const capture: Capture = {
+            id: crypto.randomUUID(), type: "video", url: "", blob, ...(disk ? { localFile: disk.name } : {}),
+            filter: session.metadata.filter, mode: session.metadata.mode, createdAt: session.metadata.createdAt,
+          };
+          // Persist before notifying React; normal route teardown must not orphan a finished recording.
+          let persisted = true;
+          try { await captureRepository.save(capture); }
+          catch { persisted = false; }
+          const show = mounted.current && recorderRef.current === active;
+          reset(active);
+          if (!show) return;
           const url = URL.createObjectURL(blob);
           try {
-            argsRef.current.onCapture({
-              id: crypto.randomUUID(), type: "video", url, blob, ...(disk ? { localFile: disk.name } : {}),
-              filter: session.metadata.filter, mode: session.metadata.mode, createdAt: session.metadata.createdAt,
-            });
+            argsRef.current.onCapture({ ...capture, url });
+            if (!persisted) setRecordingError("تعذر تسجيل بيانات الفيديو محليًا؛ صدّر المقطع قبل مغادرة التطبيق.");
           } catch {
             URL.revokeObjectURL(url);
-            setRecordingError("تعذر حفظ التسجيل");
+            setRecordingError("تعذر عرض التسجيل");
           }
         };
         active.start(1000);
         recorderRef.current = active;
+        owner = active;
+        discardRef.current = discard;
         sourceRef.current = prepared;
         setRecordingMime(active.mimeType || mimeType);
         setRecording(true); setPaused(false); setElapsed(0);
@@ -160,7 +188,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     const rec = recorderRef.current;
     if (!rec || rec.state === "inactive") return;
     try { rec.stop(); clearTimer(); }
-    catch { reset(rec); setRecordingError("تعذر إنهاء التسجيل"); }
+    catch { discardRef.current?.(); reset(rec); setRecordingError("تعذر إنهاء التسجيل"); }
   }, [clearTimer, reset]);
   // Finalize on native background even when the frame scheduler is suspended.
   useAppLifecycle(useCallback(state => { if (state === "background") stop(); }, [stop]));
@@ -185,12 +213,14 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
       generation.current++;
       clearTimer();
       const rec = recorderRef.current;
+      const discard = discardRef.current;
       recorderRef.current = null;
+      discardRef.current = null;
+      if (rec && rec.state !== "inactive") {
+        try { rec.stop(); } catch { discard?.(); }
+      }
       sourceRef.current?.dispose();
       sourceRef.current = null;
-      if (rec && rec.state !== "inactive") {
-        try { rec.stop(); } catch { /* stream already ended */ }
-      }
     };
   }, [clearTimer]);
 

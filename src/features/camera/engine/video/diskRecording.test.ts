@@ -23,3 +23,17 @@ describe("file-backed recording queue", () => {
     expect(isRecordingFile("../settings")).toBe(false);
   });
 });
+
+it("reports a write failure immediately, before finalization", async () => {
+  let reported = "";
+  let notify!: () => void;
+  const signal = new Promise<void>(resolve => { notify = resolve; });
+  const queue = new DiskChunkQueue({ async write() { throw new Error("quota"); } }, 100, error => {
+    reported = (error as Error).message; notify();
+  });
+  queue.append(new Blob(["a"]));
+  await signal;
+  expect(reported).toBe("quota");
+  expect(queue.append(new Blob(["b"]))).toBe(true);
+  await expect(queue.drain()).rejects.toThrow("quota");
+});
