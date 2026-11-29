@@ -164,6 +164,8 @@ export function CameraScreen() {
     stop: stopRec,
     pause: pauseRec,
     resume: resumeRec,
+    recordingError,
+    dismissRecordingError,
   } = useRecorder({
     streamRef,
     bitrate: settings.bitrate,
@@ -698,6 +700,12 @@ export function CameraScreen() {
           </div>
         )}
 
+        {recordingError && (
+          <div role="alert" className="absolute inset-x-4 top-24 z-40 flex items-center justify-between gap-3 rounded-xl bg-black/85 p-3 text-sm text-white" dir="rtl">
+            <span>{recordingError}</span>
+            <button type="button" className="shrink-0 text-primary" onClick={dismissRecordingError}>إغلاق</button>
+          </div>
+        )}
         {/* Stream error */}
         {error && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/90 p-6 text-center">
