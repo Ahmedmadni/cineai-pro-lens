@@ -80,7 +80,9 @@ export function useAppLifecycle(onChange?: (state: AppLifecycleState) => void): 
 
   useEffect(() => {
     let remove: (() => void) | null = null;
+    let disposed = false;
     const apply = (next: AppLifecycleState) => {
+      if (disposed) return;
       setState(next);
       cb.current?.(next);
     };
@@ -92,7 +94,8 @@ export function useAppLifecycle(onChange?: (state: AppLifecycleState) => void): 
           const sub = await App.addListener("appStateChange", ({ isActive }) =>
             apply(isActive ? "active" : "background"),
           );
-          remove = () => void sub.remove();
+          if (disposed) void sub.remove();
+          else remove = () => void sub.remove();
         } catch {
           /* fall back to visibility */
         }
@@ -101,7 +104,9 @@ export function useAppLifecycle(onChange?: (state: AppLifecycleState) => void): 
 
     const onVis = () => apply(document.hidden ? "background" : "active");
     document.addEventListener("visibilitychange", onVis);
+    onVis();
     return () => {
+      disposed = true;
       document.removeEventListener("visibilitychange", onVis);
       remove?.();
     };
