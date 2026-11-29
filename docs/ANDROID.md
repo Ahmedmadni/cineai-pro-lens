@@ -2,7 +2,7 @@
 
 The product ships as a real Android application. The React/TypeScript camera app
 is the entire experience; Android provides the shell, permissions, and hardware
-bridges. Core capture, processing and gallery stay on-device without accounts or a database. The optional web photo coach uses a server and is not part of the offline Android runtime.
+bridges. Core capture, processing and gallery stay on-device without accounts or a database. Android photo coaching uses local exposure and sharpness heuristics; the optional online web coach uses a server.
 
 ## Architecture
 
