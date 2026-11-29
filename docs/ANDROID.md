@@ -161,3 +161,7 @@ New RAW captures use a `.capture.dng` staging name; only the successful CameraX 
 ### Native JPEG focus and white balance
 
 Manual focus is offered only when AF_OFF and a positive minimum-focus-distance (diopters) are advertised; choices run from infinity (0 D) through the sensor range. Tap AF is disabled while manual focus is selected. White balance offers only advertised Android AWB presets plus camera automatic mode, not arbitrary Kelvin values. AE, AF and AWB overrides are submitted together, cleared before switching, and UI selection updates after the interop future succeeds. Sensor readback/EXIF confirmation and device validation remain required. These controls are currently JPEG-only, not RAW or video.
+
+### RAW + JPEG capture
+
+The native RAW screen offers CameraX OUTPUT_FORMAT_RAW_JPEG only when the selected camera advertises it. Both files use the same UUID stem. CameraX invokes onImageSaved separately; imageFormat identifies the file, not callback order. Each confirmed file is promoted independently and exported with the correct MIME type, preserving a completed partner if the other output fails. The 60-second UI timeout leaves unconfirmed files staged, never labels them complete. This is not an atomic pair export and does not recover unconfirmed captures. Tests cover shared names and either callback order. Full Android build and device validation remain outstanding.

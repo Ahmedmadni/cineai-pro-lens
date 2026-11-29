@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -46,6 +47,11 @@ class NativeRawActivity : AppCompatActivity() {
     private lateinit var shutter: Button
     private lateinit var picker: Button
     private lateinit var retry: Button
+    private lateinit var formatButton: Button
+    private var dualSupported = false
+    private var dual = false
+    private var captureGeneration = 0
+    private var exportGeneration = 0
     private var provider: ProcessCameraProvider? = null
     private var viewUseCase: Preview? = null
     private var capture: ImageCapture? = null
@@ -80,6 +86,8 @@ class NativeRawActivity : AppCompatActivity() {
         picker = Button(this).apply { text = "اختيار الحساس"; setOnClickListener { chooseCamera() } }
         retry = Button(this).apply { text = "إعادة تصدير DNG"; setOnClickListener { pendingFile?.let(::exportRaw) } }
         for (button in listOf(close, shutter, picker)) row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        formatButton = Button(this).apply { text = "DNG"; setOnClickListener { toggleFormat() } }
+        root.addView(formatButton)
         root.addView(retry)
         root.addView(row)
         setContentView(root)
@@ -152,15 +160,18 @@ class NativeRawActivity : AppCompatActivity() {
             val rotation = preview.display?.rotation ?: Surface.ROTATION_0
             val view = Preview.Builder().setTargetRotation(rotation).build()
             view.setSurfaceProvider(preview.surfaceProvider)
+            val info = cameras.first { id(it) == cameraId }
+            dualSupported = ImageCapture.OUTPUT_FORMAT_RAW_JPEG in ImageCapture.getImageCaptureCapabilities(info).supportedOutputFormats
+            if (!dualSupported) dual = false
             val raw = ImageCapture.Builder()
-                .setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW)
+                .setOutputFormat(if (dual) ImageCapture.OUTPUT_FORMAT_RAW_JPEG else ImageCapture.OUTPUT_FORMAT_RAW)
                 .setTargetRotation(rotation)
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build()
             p.bindToLifecycle(this, selector, view, raw)
             viewUseCase = view
             capture = raw
             activeId = cameraId
-            if (pendingFile == null) status.text = "RAW · DNG · ID $cameraId"
+            if (pendingFile == null) status.text = (if (dual) "RAW + JPEG" else "RAW · DNG") + " · ID $cameraId"
             refresh()
             true
         } catch (_: Exception) {
@@ -187,77 +198,108 @@ class NativeRawActivity : AppCompatActivity() {
                 dialog.dismiss()
                 val previous = activeId
                 val next = id(choices[index])
-                if (next != previous && !bind(next) && previous != null) bind(previous)
+                if (busy || pendingFile != null) return@setSingleChoiceItems
+                val oldDual = dual
+                if (next != previous && !bind(next) && previous != null) { dual = oldDual; bind(previous) }
             }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun toggleFormat() {
+        if (busy || pendingFile != null || !dualSupported) return
+        val cameraId = activeId ?: return
+        val previous = dual
+        dual = !dual
+        if (!bind(cameraId)) {
+            dual = previous
+            bind(cameraId)
+            status.text = "تعذر تشغيل الصيغة المختارة؛ تمت محاولة استعادة السابقة"
+        }
     }
 
     private fun takeRaw() {
         if (busy || !streaming || pendingFile != null) return
         val raw = capture ?: return
-        val file = runCatching { pendingStore.newCapture() }.getOrElse {
+        val pair = runCatching { pendingStore.newPair(dual) }.getOrElse {
             status.text = "تعذر إنشاء مجلد الحفظ المؤقت"; return
         }
+        val paths = mutableMapOf(ImageFormat.RAW_SENSOR to pair.raw)
+        pair.jpeg?.let { paths[ImageFormat.JPEG] = it }
+        val remaining = paths.keys.toMutableSet()
+        val owner = ++captureGeneration
+        var ended = false
+        var failed = false
         busy = true
-        status.text = "جارٍ التقاط البيانات الخام…"
+        status.text = if (pair.jpeg != null) "جارٍ التقاط RAW + JPEG…" else "جارٍ التقاط البيانات الخام…"
         refresh()
+        fun finishCapture() {
+            if (ended) return
+            ended = true
+            if (isDestroyed || isFinishing || owner != captureGeneration) return
+            busy = false
+            recoverPending()
+            val complete = pendingFile
+            if (complete != null) exportRaw(complete, failed)
+            else { status.text = "لم يُؤكد اكتمال أي ملف"; refresh() }
+        }
+        val callback = object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                val format = if (pair.jpeg == null) ImageFormat.RAW_SENSOR else result.imageFormat
+                val file = paths[format] ?: return
+                if (!remaining.remove(format)) return
+                if (runCatching { pendingStore.markComplete(file) }.isFailure) failed = true
+                if (remaining.isEmpty()) finishCapture()
+                // Late successful callbacks still mark the completed file; never delete it on another format's failure.
+                if (ended && !busy && !isDestroyed && !isFinishing) { recoverPending(); refresh() }
+            }
+            override fun onError(exception: ImageCaptureException) {
+                failed = true
+                // The error callback has no format identifier. Preserve unconfirmed staging files.
+                finishCapture()
+            }
+        }
         try {
             raw.targetRotation = preview.display?.rotation ?: Surface.ROTATION_0
-            raw.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), ContextCompat.getMainExecutor(this),
-                object : ImageCapture.OnImageSavedCallback {
-                    override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                        if (!file.isFile || file.length() <= 0) {
-                            file.delete()
-                            busy = false
-                            if (!isDestroyed) { status.text = "لم يُنتج ملف DNG صالح للحفظ"; refresh() }
-                            return
-                        }
-                        val completed = runCatching { pendingStore.markComplete(file) }.getOrElse {
-                            busy = false
-                            if (!isDestroyed && !isFinishing) {
-                                status.text = "تعذر تثبيت اكتمال DNG؛ بقي الملف داخليًا دون تصدير"
-                                refresh()
-                            }
-                            return
-                        }
-                        // The atomic rename is the completion marker. Never recover an unfinished capture.
-                        if (!isDestroyed && !isFinishing) {
-                            pendingFile = completed
-                            pendingCount = pendingStore.completed().size
-                            exportRaw(completed)
-                        }
-                    }
-                    override fun onError(exception: ImageCaptureException) {
-                        file.delete()
-                        busy = false
-                        if (!isDestroyed) { status.text = "تعذر التقاط RAW"; refresh() }
-                    }
-                })
-        } catch (_: Exception) { file.delete(); busy = false; status.text = "تعذر بدء الالتقاط"; refresh() }
+            val rawOutput = ImageCapture.OutputFileOptions.Builder(pair.raw).build()
+            val executor = ContextCompat.getMainExecutor(this)
+            val jpeg = pair.jpeg
+            if (jpeg == null) raw.takePicture(rawOutput, executor, callback)
+            else raw.takePicture(rawOutput, ImageCapture.OutputFileOptions.Builder(jpeg).build(), executor, callback)
+            // An incomplete pair must not lock the UI forever; completed files remain recoverable.
+            preview.postDelayed({ if (!ended) { failed = true; finishCapture() } }, 60_000L)
+        } catch (_: Exception) { failed = true; finishCapture() }
     }
 
     private fun recoverPending() {
         val completed = runCatching { pendingStore.completed() }.getOrDefault(emptyList())
         pendingCount = completed.size
         pendingFile = completed.firstOrNull()
-        if (pendingFile != null) status.text = "يوجد $pendingCount ملف DNG مكتمل ينتظر التصدير"
+        if (pendingFile != null) status.text = "يوجد $pendingCount ملف مكتمل ينتظر التصدير"
     }
 
-    private fun exportRaw(file: File) {
-        if (isDestroyed || isFinishing || !pendingStore.isCompleted(file)) return
+    private fun exportRaw(file: File) = exportRaw(file, false)
+
+    private fun exportRaw(file: File, partialCapture: Boolean) {
+        if (busy || isDestroyed || isFinishing || !pendingStore.isCompleted(file)) return
         busy = true
-        status.text = "جارٍ تصدير DNG إلى الصور…"
+        val exportOwner = ++exportGeneration
+        status.text = "جارٍ تصدير الملفات المكتملة…"
         refresh()
         worker.execute {
-            val saved = runCatching { publishDng(file) }.isSuccess
-            if (saved) pendingStore.removeCompleted(file)
+            var saved = true
+            // Export confirmed files separately; a failed second file never removes the first.
+            for (item in pendingStore.completed()) {
+                if (runCatching { publishDng(item) }.isFailure) { saved = false; break }
+                pendingStore.removeCompleted(item)
+            }
             runOnUiThread {
-                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (isDestroyed || isFinishing || exportOwner != exportGeneration) return@runOnUiThread
                 busy = false
                 recoverPending()
                 status.text = when {
-                    !saved -> "فشل التصدير؛ الملف الخام محفوظ داخليًا. أعد المحاولة."
-                    pendingCount > 0 -> "تم التصدير؛ بقي $pendingCount ملف DNG مكتمل"
-                    else -> "تم حفظ DNG في Pictures/CineAI Camera Pro"
+                    !saved -> "فشل تصدير ملف؛ النسخة المكتملة محفوظة داخليًا. أعد المحاولة."
+                    pendingCount > 0 -> "تم التصدير؛ بقي $pendingCount ملف مكتمل"
+                    partialCapture -> "تم حفظ الملف المكتمل فقط؛ لم يُؤكد اكتمال جميع مخرجات الالتقاط"
+                    else -> "تم حفظ الصور في Pictures/CineAI Camera Pro"
                 }
                 refresh()
             }
@@ -265,10 +307,11 @@ class NativeRawActivity : AppCompatActivity() {
     }
 
     private fun publishDng(file: File) {
+        val mime = if (file.extension == "jpg") "image/jpeg" else "image/x-adobe-dng"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/x-adobe-dng")
+                put(MediaStore.Images.Media.MIME_TYPE, mime)
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CineAI Camera Pro")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
@@ -288,7 +331,7 @@ class NativeRawActivity : AppCompatActivity() {
             check(folder.isDirectory || folder.mkdirs())
             val destination = File(folder, file.name)
             if (destination.exists() && destination.length() == file.length()) {
-                MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf("image/x-adobe-dng"), null)
+                MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf(mime), null)
                 return
             }
             check(!destination.exists())
@@ -296,7 +339,7 @@ class NativeRawActivity : AppCompatActivity() {
                 file.copyTo(destination)
                 check(destination.length() == file.length())
             } catch (e: Exception) { destination.delete(); throw e }
-            MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf("image/x-adobe-dng"), null)
+            MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf(mime), null)
         }
     }
 
@@ -317,7 +360,7 @@ class NativeRawActivity : AppCompatActivity() {
     private fun requestClose() {
         if (busy) { status.text = "انتظر اكتمال حفظ الملف"; return }
         if (pendingFile != null) {
-            AlertDialog.Builder(this).setMessage("ملف DNG لم يُصدّر بعد. سيبقى في التخزين الداخلي للتطبيق.")
+            AlertDialog.Builder(this).setMessage("توجد ملفات لم تُصدّر بعد. ستبقى في التخزين الداخلي للتطبيق.")
                 .setPositiveButton("خروج") { _, _ -> finish() }.setNegativeButton("إعادة المحاولة") { _, _ -> pendingFile?.let(::exportRaw) }.show()
         } else finish()
     }
@@ -329,7 +372,10 @@ class NativeRawActivity : AppCompatActivity() {
         retry.isEnabled = !busy && pendingFile != null &&
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED)
-        retry.text = "تصدير DNG المعلّق ($pendingCount)"
+        retry.text = "تصدير الملفات المعلّقة ($pendingCount)"
+        formatButton.text = if (dual) "RAW + JPEG" else if (dualSupported) "RAW فقط" else "RAW فقط · JPEG المزدوج غير مدعوم"
+        formatButton.isEnabled = !busy && pendingFile == null && streaming && dualSupported && capture != null
+        shutter.text = if (dual) "التقاط RAW + JPEG" else "التقاط DNG"
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

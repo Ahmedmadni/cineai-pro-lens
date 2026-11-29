@@ -26,6 +26,26 @@ class RawPendingStoreTest {
         outside.writeText("data")
         assertTrue(runCatching { store.markComplete(outside) }.isFailure)
     }
+    @Test fun pairSharesNameAndCanCompleteInEitherOrder() {
+        val store = RawPendingStore(folder.root)
+        val pair = store.newPair(true)
+        val jpeg = requireNotNull(pair.jpeg)
+        assertEquals(pair.raw.name.substringBefore(".capture."), jpeg.name.substringBefore(".capture."))
+        pair.raw.writeText("raw")
+        jpeg.writeText("jpeg")
+        val completedJpeg = store.markComplete(jpeg)
+        assertEquals(listOf(completedJpeg), store.completed())
+        val completedRaw = store.markComplete(pair.raw)
+        assertEquals(setOf(completedJpeg, completedRaw), store.completed().toSet())
+    }
+    @Test fun incompletePartnerDoesNotPreventRecovery() {
+        val store = RawPendingStore(folder.root)
+        val pair = store.newPair(true)
+        pair.raw.writeText("raw")
+        val complete = store.markComplete(pair.raw)
+        assertEquals(listOf(complete), store.completed())
+        assertFalse(store.isCompleted(requireNotNull(pair.jpeg)))
+    }
     @Test fun cleanupOnlyRemovesCompletedOwnedFiles() {
         val store = RawPendingStore(folder.root)
         val capture = store.newCapture()
