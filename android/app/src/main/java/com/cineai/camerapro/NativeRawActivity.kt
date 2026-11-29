@@ -7,6 +7,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
 import android.media.MediaScannerConnection
+import android.net.Uri
+import android.view.View
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -53,6 +55,9 @@ class NativeRawActivity : AppCompatActivity() {
     private var busy = false
     private var pendingFile: File? = null
     private val worker = Executors.newSingleThreadExecutor()
+    private val pendingStore by lazy { RawPendingStore(File(filesDir, "raw-pending")) }
+    private var pendingCount = 0
+    private var initializing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,6 +91,7 @@ class NativeRawActivity : AppCompatActivity() {
             streaming = it == PreviewView.StreamState.STREAMING
             refresh()
         }
+        recoverPending()
         refresh()
         val missing = mutableListOf(Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) missing.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -103,9 +109,12 @@ class NativeRawActivity : AppCompatActivity() {
     private fun id(info: CameraInfo) = Camera2CameraInfo.from(info).cameraId
 
     private fun initialize() {
-        status.text = "جارٍ اكتشاف الحساسات المدعومة…"
+        if (initializing || provider != null) return
+        initializing = true
+        if (pendingFile == null) status.text = "جارٍ اكتشاف الحساسات المدعومة…"
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
+            initializing = false
             if (isDestroyed || isFinishing) return@addListener
             try {
                 val p = future.get()
@@ -118,7 +127,7 @@ class NativeRawActivity : AppCompatActivity() {
                     }.getOrDefault(false)
                 }
                 if (cameras.isEmpty()) {
-                    status.text = "لا توجد كاميرا تتيح RAW/DNG لهذا التطبيق"
+                    if (pendingFile == null) status.text = "لا توجد كاميرا تتيح RAW/DNG لهذا التطبيق"
                     refresh()
                     return@addListener
                 }
@@ -151,7 +160,7 @@ class NativeRawActivity : AppCompatActivity() {
             viewUseCase = view
             capture = raw
             activeId = cameraId
-            status.text = "RAW · DNG · ID $cameraId"
+            if (pendingFile == null) status.text = "RAW · DNG · ID $cameraId"
             refresh()
             true
         } catch (_: Exception) {
@@ -185,9 +194,9 @@ class NativeRawActivity : AppCompatActivity() {
     private fun takeRaw() {
         if (busy || !streaming || pendingFile != null) return
         val raw = capture ?: return
-        val folder = File(filesDir, "raw-pending")
-        if (!folder.isDirectory && !folder.mkdirs()) { status.text = "تعذر إنشاء مجلد الحفظ المؤقت"; return }
-        val file = File(folder, "cineai-${UUID.randomUUID()}.dng")
+        val file = runCatching { pendingStore.newCapture() }.getOrElse {
+            status.text = "تعذر إنشاء مجلد الحفظ المؤقت"; return
+        }
         busy = true
         status.text = "جارٍ التقاط البيانات الخام…"
         refresh()
@@ -202,8 +211,20 @@ class NativeRawActivity : AppCompatActivity() {
                             if (!isDestroyed) { status.text = "لم يُنتج ملف DNG صالح للحفظ"; refresh() }
                             return
                         }
-                        pendingFile = file
-                        if (!isDestroyed && !isFinishing) exportRaw(file)
+                        val completed = runCatching { pendingStore.markComplete(file) }.getOrElse {
+                            busy = false
+                            if (!isDestroyed && !isFinishing) {
+                                status.text = "تعذر تثبيت اكتمال DNG؛ بقي الملف داخليًا دون تصدير"
+                                refresh()
+                            }
+                            return
+                        }
+                        // The atomic rename is the completion marker. Never recover an unfinished capture.
+                        if (!isDestroyed && !isFinishing) {
+                            pendingFile = completed
+                            pendingCount = pendingStore.completed().size
+                            exportRaw(completed)
+                        }
                     }
                     override fun onError(exception: ImageCaptureException) {
                         file.delete()
@@ -214,19 +235,30 @@ class NativeRawActivity : AppCompatActivity() {
         } catch (_: Exception) { file.delete(); busy = false; status.text = "تعذر بدء الالتقاط"; refresh() }
     }
 
+    private fun recoverPending() {
+        val completed = runCatching { pendingStore.completed() }.getOrDefault(emptyList())
+        pendingCount = completed.size
+        pendingFile = completed.firstOrNull()
+        if (pendingFile != null) status.text = "يوجد $pendingCount ملف DNG مكتمل ينتظر التصدير"
+    }
+
     private fun exportRaw(file: File) {
+        if (isDestroyed || isFinishing || !pendingStore.isCompleted(file)) return
         busy = true
         status.text = "جارٍ تصدير DNG إلى الصور…"
         refresh()
         worker.execute {
             val saved = runCatching { publishDng(file) }.isSuccess
-            if (saved) file.delete()
+            if (saved) pendingStore.removeCompleted(file)
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 busy = false
-                pendingFile = if (saved) null else file
-                status.text = if (saved) "تم حفظ DNG في Pictures/CineAI Camera Pro"
-                    else "فشل التصدير؛ الملف الخام محفوظ داخليًا. أعد المحاولة."
+                recoverPending()
+                status.text = when {
+                    !saved -> "فشل التصدير؛ الملف الخام محفوظ داخليًا. أعد المحاولة."
+                    pendingCount > 0 -> "تم التصدير؛ بقي $pendingCount ملف DNG مكتمل"
+                    else -> "تم حفظ DNG في Pictures/CineAI Camera Pro"
+                }
                 refresh()
             }
         }
@@ -240,8 +272,11 @@ class NativeRawActivity : AppCompatActivity() {
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CineAI Camera Pro")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
-            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("MEDIA_INSERT_FAILED")
+            val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            // Reuse our existing published copy after interruption between publication and local cleanup.
+            val existing = findPublishedDng(file)
+            if (existing != null) return
+            val uri = contentResolver.insert(collection, values) ?: error("MEDIA_INSERT_FAILED")
             try {
                 val output = contentResolver.openOutputStream(uri, "w") ?: error("MEDIA_OPEN_FAILED")
                 output.use { out -> file.inputStream().use { input -> check(input.copyTo(out) == file.length()) } }
@@ -252,12 +287,30 @@ class NativeRawActivity : AppCompatActivity() {
             val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "CineAI Camera Pro")
             check(folder.isDirectory || folder.mkdirs())
             val destination = File(folder, file.name)
+            if (destination.exists() && destination.length() == file.length()) {
+                MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf("image/x-adobe-dng"), null)
+                return
+            }
             check(!destination.exists())
             try {
                 file.copyTo(destination)
                 check(destination.length() == file.length())
             } catch (e: Exception) { destination.delete(); throw e }
             MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf("image/x-adobe-dng"), null)
+        }
+    }
+
+    private fun findPublishedDng(file: File): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val columns = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.SIZE)
+        val selection = "${MediaStore.Images.Media.DISPLAY_NAME} = ? AND ${MediaStore.Images.Media.RELATIVE_PATH} = ? AND ${MediaStore.Images.Media.IS_PENDING} = 0 AND ${MediaStore.Images.Media.OWNER_PACKAGE_NAME} = ?"
+        val args = arrayOf(file.name, Environment.DIRECTORY_PICTURES + "/CineAI Camera Pro/", packageName)
+        return contentResolver.query(collection, columns, selection, args, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.getLong(1) == file.length()) return@use android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
+            }
+            null
         }
     }
 
@@ -273,7 +326,10 @@ class NativeRawActivity : AppCompatActivity() {
         shutter.isEnabled = !busy && streaming && capture != null && pendingFile == null
         picker.isEnabled = !busy && cameras.size > 1 && pendingFile == null
         retry.visibility = if (pendingFile != null) android.view.View.VISIBLE else android.view.View.GONE
-        retry.isEnabled = !busy && pendingFile != null
+        retry.isEnabled = !busy && pendingFile != null &&
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED)
+        retry.text = "تصدير DNG المعلّق ($pendingCount)"
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

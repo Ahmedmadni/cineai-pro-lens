@@ -153,3 +153,7 @@ SDR remains the default. HLG 10-bit and HDR10 10-bit are selectable only when Re
 ### Experimental RAW/DNG capture (CameraX 1.5.3)
 
 Separate RAW-only activity; requires both Camera2 RAW capability and CameraX OUTPUT_FORMAT_RAW support. It binds the independently exposed camera ID and uses the genuine ImageCapture RAW output. Staging is app-private; on API 29+ the DNG is copied via a pending MediaStore row, published only after a complete copy; older Android uses Pictures and media scanning. Failed export retains the staged file and offers retry in the current activity. Process-death recovery of retained files is not implemented yet. JPEG, video and RAW are distinct entry points. This upgrades all CameraX modules together; full regression build and device validation are required before promotion.
+
+### Recovering completed DNG exports
+
+New RAW captures use a `.capture.dng` staging name; only the successful CameraX callback promotes the file by atomic same-directory rename to its completed name. At activity startup, completed staged files are discovered and can be exported again without a working camera. The source remains until publication succeeds. A same-owner published MediaStore entry with matching UUID filename, relative path and size is reused on retry; legacy export reuses a same-size destination. Unfinished files are not automatically published or deleted. This is completion-marker recovery, not a promise to recover a capture interrupted before completion or verify DNG decoding. Tests cover completion, empty/outside files and cleanup.
