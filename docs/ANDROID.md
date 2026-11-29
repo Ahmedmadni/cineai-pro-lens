@@ -125,13 +125,3 @@ Finalization persists gallery metadata before publishing a capture to React, inc
 The Pro panel on Android exposes an opt-in native activity using CameraX 1.4.2, LifecycleCameraController and PreviewView. It suspends WebView capture and waits for pending stream requests to settle before launching. JPEG photos go to the system gallery; pinch zoom and tap focus are handled by CameraX. Closing the activity resumes WebView capture. Native video, RAW, manual ISO/shutter, physical lens selection, in-app import and filter integration remain separate tasks. Real-device permission, handoff, rotation and capture tests are required.
 
 Native CameraX photo controls now include a linear zoom slider using live ZoomState, exposure compensation using the current camera's supported index range and step, and a torch toggle only for cameras with a flash unit. Controls are disabled while switching cameras or capturing. This is exposure compensation, not sensor ISO/shutter control; zoom ratio does not identify a physical lens.
-
-CameraX waits for asynchronous initialization, checks available front/back cameras before binding, selects an available camera if the preferred facing is missing and disables switching on single-camera devices. The APK workflow cancels superseded runs on the same ref to avoid redundant builds. This does not resolve account-level Actions restrictions, if any. Verify runner availability and billing separately when jobs fail before setup with no logs.
-
-### Manual sensor controls
-
-The native CameraX photo activity queries the selected camera's advertised manual-sensor capability and ISO/exposure-time ranges. When supported, it exposes logarithmic ISO and shutter sliders and applies AE_OFF + SENSOR_SENSITIVITY + SENSOR_EXPOSURE_TIME through Camera2 interop; otherwise the controls remain disabled. Switching cameras first restores AE_ON. This is per-camera and device-dependent; it does not promise identical values on every sensor. The Android CI workflow now runs Gradle unit tests for the range mapping before assembling the APK.
-
-Manual slider defaults are positioned from the selected device's reported ranges (ISO 200 and approximately 1/60s, clamped to the sensor range) instead of always starting at the minimum value. Unsupported cameras display an explicit disabled state.
-
-Shutter labels support both sub-second fractions and multi-second exposures; values are formatted from the exposure duration itself, not its reciprocal when the exposure exceeds one second.
