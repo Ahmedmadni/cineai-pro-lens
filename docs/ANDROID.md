@@ -157,3 +157,7 @@ Separate RAW-only activity; requires both Camera2 RAW capability and CameraX OUT
 ### Recovering completed DNG exports
 
 New RAW captures use a `.capture.dng` staging name; only the successful CameraX callback promotes the file by atomic same-directory rename to its completed name. At activity startup, completed staged files are discovered and can be exported again without a working camera. The source remains until publication succeeds. A same-owner published MediaStore entry with matching UUID filename, relative path and size is reused on retry; legacy export reuses a same-size destination. Unfinished files are not automatically published or deleted. This is completion-marker recovery, not a promise to recover a capture interrupted before completion or verify DNG decoding. Tests cover completion, empty/outside files and cleanup.
+
+### Native JPEG focus and white balance
+
+Manual focus is offered only when AF_OFF and a positive minimum-focus-distance (diopters) are advertised; choices run from infinity (0 D) through the sensor range. Tap AF is disabled while manual focus is selected. White balance offers only advertised Android AWB presets plus camera automatic mode, not arbitrary Kelvin values. AE, AF and AWB overrides are submitted together, cleared before switching, and UI selection updates after the interop future succeeds. Sensor readback/EXIF confirmation and device validation remain required. These controls are currently JPEG-only, not RAW or video.

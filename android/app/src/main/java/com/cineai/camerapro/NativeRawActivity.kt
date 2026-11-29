@@ -103,7 +103,7 @@ class NativeRawActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != 301) return
         if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) initialize()
-        else status.text = "لم تُمنح أذونات التصوير أو الحفظ"
+        else { status.text = "لم تُمنح أذونات التصوير أو الحفظ"; refresh() }
     }
 
     private fun id(info: CameraInfo) = Camera2CameraInfo.from(info).cameraId
