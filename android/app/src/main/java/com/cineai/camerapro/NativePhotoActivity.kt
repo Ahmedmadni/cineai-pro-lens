@@ -51,6 +51,9 @@ class NativePhotoActivity : AppCompatActivity() {
     private lateinit var isoLabel: TextView
     private lateinit var shutterSpeed: SeekBar
     private lateinit var shutterLabel: TextView
+    private lateinit var lensInfoButton: Button
+    private lateinit var lensInfoText: TextView
+    private var lensInfoVisible = false
     private var isoRange: Range<Int>? = null
     private var shutterRange: Range<Long>? = null
     private var manualSupported = false
@@ -108,6 +111,8 @@ class NativePhotoActivity : AppCompatActivity() {
         iso = SeekBar(this).apply { max = 100; isEnabled = false }
         shutterLabel = TextView(this).apply { text = "Shutter · غير متاح"; setTextColor(Color.WHITE) }
         shutterSpeed = SeekBar(this).apply { max = 100; isEnabled = false }
+        lensInfoButton = Button(this).apply { text = "معلومات الحساس والعدسة"; isEnabled = false; setOnClickListener { toggleLensInfo() } }
+        lensInfoText = TextView(this).apply { text = "معلومات الكاميرا"; setTextColor(Color.WHITE); textSize = 11f; visibility = ViewGroup.GONE; setPadding(8, 6, 8, 6) }
         adjustment.addView(zoomLabel)
         adjustment.addView(zoom)
         adjustment.addView(exposureLabel)
@@ -117,6 +122,8 @@ class NativePhotoActivity : AppCompatActivity() {
         adjustment.addView(iso)
         adjustment.addView(shutterLabel)
         adjustment.addView(shutterSpeed)
+        adjustment.addView(lensInfoButton)
+        adjustment.addView(lensInfoText)
         controls.addView(torch, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(adjustment)
         root.addView(controls)
@@ -192,7 +199,10 @@ class NativePhotoActivity : AppCompatActivity() {
                 shutter.isEnabled = streaming && !saving
                 flip.isEnabled = streaming && !saving && hasFront && hasBack
                 refreshControls()
-                if (streaming && !saving) loadManualCapabilities()
+                if (streaming && !saving) {
+                    loadManualCapabilities()
+                    if (lensInfoVisible) updateLensInfo()
+                }
                 if (streaming && !saving) status.text = "CameraX · اضغط للتركيز أو قرّب بإصبعين"
             }
         } catch (e: Exception) {
@@ -337,6 +347,7 @@ class NativePhotoActivity : AppCompatActivity() {
         exposure.isEnabled = enabled && !manualEnabled && state?.isExposureCompensationSupported == true
         manualButton.isEnabled = enabled && manualSupported && !manualApplying
         manualButton.text = when { !manualSupported -> "التحكم اليدوي غير مدعوم"; manualEnabled -> "العودة إلى التعريض التلقائي"; else -> "تفعيل التحكم اليدوي" }
+        lensInfoButton.isEnabled = enabled
         iso.isEnabled = enabled && manualEnabled && !manualApplying
         shutterSpeed.isEnabled = enabled && manualEnabled && !manualApplying
         if (state?.isExposureCompensationSupported == true) {
@@ -490,6 +501,63 @@ class NativePhotoActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+
+    private fun toggleLensInfo() {
+        if (!controlsReady) return
+        lensInfoVisible = !lensInfoVisible
+        lensInfoText.visibility = if (lensInfoVisible) ViewGroup.VISIBLE else ViewGroup.GONE
+        lensInfoButton.text = if (lensInfoVisible) "إخفاء معلومات الحساس" else "معلومات الحساس والعدسة"
+        if (lensInfoVisible) updateLensInfo()
+    }
+
+    private fun updateLensInfo() {
+        try {
+            val info = controller.cameraInfo ?: return
+            val camera2 = Camera2CameraInfo.from(info)
+            val facing = camera2.getCameraCharacteristic(CameraCharacteristics.LENS_FACING)
+            val focal = camera2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+            val sensorSize = camera2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+            val pixels = camera2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+            val minimumFocus = camera2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            val flash = camera2.getCameraCharacteristic(CameraCharacteristics.FLASH_INFO_AVAILABLE)
+            val hardware = camera2.getCameraCharacteristic(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
+            val isoBounds = camera2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            val shutterBounds = camera2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            val capabilities = camera2.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            val manual = capabilities?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
+            val physicalIds: Set<String>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                camera2.getCameraCharacteristic(CameraCharacteristics.LOGICAL_MULTI_CAMERA_PHYSICAL_IDS) else null
+            val facingLabel = when (facing) {
+                CameraCharacteristics.LENS_FACING_BACK -> "خلفية"
+                CameraCharacteristics.LENS_FACING_FRONT -> "أمامية"
+                CameraCharacteristics.LENS_FACING_EXTERNAL -> "خارجية"
+                else -> "غير معروف"
+            }
+            val hardwareLabel = when (hardware) {
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "Legacy"
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "Limited"
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "Full"
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "Level 3"
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> "External"
+                else -> "غير معلن"
+            }
+            lensInfoText.text = buildString {
+                appendLine("معرّف الكاميرا: ${camera2.cameraId} · ${facingLabel}")
+                appendLine("مستوى العتاد: $hardwareLabel")
+                appendLine("البعد البؤري: ${focal?.joinToString { String.format(Locale.US, "%.1fmm", it) } ?: "غير معلن"}")
+                appendLine("حجم الحساس: ${sensorSize?.let { String.format(Locale.US, "%.2f × %.2fmm", it.width, it.height) } ?: "غير معلن"}")
+                appendLine("دقة الحساس: ${pixels?.let { "${it.width} × ${it.height}" } ?: "غير معلنة"}")
+                appendLine("أقرب مسافة تركيز: ${minimumFocus?.let { String.format(Locale.US, "%.2f diopter", it) } ?: "غير معلنة"}")
+                appendLine("فلاش: ${if (flash == true) "متاح" else "غير متاح"} · Manual Sensor: ${if (manual && isoBounds != null && shutterBounds != null) "مدعوم" else "غير مدعوم"}")
+                appendLine("ISO: ${isoBounds?.let { "${it.lower}–${it.upper}" } ?: "غير معلن"}")
+                appendLine("الغالق: ${shutterBounds?.let { "${ManualExposureMath.shutterLabel(it.lower)}–${ManualExposureMath.shutterLabel(it.upper)}" } ?: "غير معلن"}")
+                append("معرّفات العدسات الفعلية المرتبطة: ${physicalIds?.takeIf { it.isNotEmpty() }?.joinToString() ?: "غير معلنة"}")
+            }
+        } catch (_: Exception) {
+            lensInfoText.text = "تعذر قراءة معلومات الحساس من هذا الجهاز"
+        }
     }
 
     private fun toggleTorch() {

@@ -125,3 +125,7 @@ Finalization persists gallery metadata before publishing a capture to React, inc
 The Pro panel on Android exposes an opt-in native activity using CameraX 1.4.2, LifecycleCameraController and PreviewView. It suspends WebView capture and waits for pending stream requests to settle before launching. JPEG photos go to the system gallery; pinch zoom and tap focus are handled by CameraX. Closing the activity resumes WebView capture. Native video, RAW, manual ISO/shutter, physical lens selection, in-app import and filter integration remain separate tasks. Real-device permission, handoff, rotation and capture tests are required.
 
 Native CameraX photo controls now include a linear zoom slider using live ZoomState, exposure compensation using the current camera's supported index range and step, and a torch toggle only for cameras with a flash unit. Controls are disabled while switching cameras or capturing. This is exposure compensation, not sensor ISO/shutter control; zoom ratio does not identify a physical lens.
+
+### Native camera diagnostics
+
+The CameraX photo activity can display the active camera's reported ID, facing, focal lengths, sensor size/resolution, minimum focus distance, hardware level, flash, manual ISO/shutter ranges and any logical multi-camera physical IDs exposed by Android. Physical IDs are diagnostic only in this step; no physical-lens switching is claimed. Values are queried from the currently selected CameraX camera and may be absent on some devices.
