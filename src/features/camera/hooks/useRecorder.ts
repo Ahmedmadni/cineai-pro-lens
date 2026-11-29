@@ -1,3 +1,4 @@
+import { writeRecovery, clearRecovery } from "../engine/video/recoveryJournal";
 import { captureRepository } from "../engine/gallery/captureRepository";
 import { openDiskRecording } from "../engine/video/diskRecording";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -130,8 +131,11 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
           // Only the owner may affect the live UI or dispose its source.
           if (recorderRef.current === active) clearTimer();
           prepared.dispose();
+          const id = crypto.randomUUID();
           let blob: Blob | null;
-          try { blob = disk ? await disk.finish(active.mimeType) : session.finish(active.mimeType); }
+          try {
+            blob = disk ? await disk.finish(active.mimeType, (bytes, mime) => writeRecovery({ id, localFile: disk.name, bytes, mime, ...session.metadata })) : session.finish(active.mimeType);
+          }
           catch {
             const current = recorderRef.current === active;
             reset(active);
@@ -145,12 +149,12 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
             return;
           }
           const capture: Capture = {
-            id: crypto.randomUUID(), type: "video", url: "", blob, ...(disk ? { localFile: disk.name } : {}),
+            id, type: "video", url: "", blob, ...(disk ? { localFile: disk.name } : {}),
             filter: session.metadata.filter, mode: session.metadata.mode, createdAt: session.metadata.createdAt,
           };
           // Persist before notifying React; normal route teardown must not orphan a finished recording.
           let persisted = true;
-          try { await captureRepository.save(capture); }
+          try { await captureRepository.save(capture); clearRecovery(id); }
           catch { persisted = false; }
           const show = mounted.current && recorderRef.current === active;
           reset(active);

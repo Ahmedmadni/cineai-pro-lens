@@ -1,3 +1,4 @@
+import { clearRecovery, listRecovery, matchesRecoveryFile } from "../video/recoveryJournal";
 import { readRecordingFile, removeRecordingFile } from "../video/diskRecording";
 import type { Capture } from "../../types";
 
@@ -55,16 +56,38 @@ export const captureRepository = {
   async list(): Promise<Array<Omit<Capture, "url">>> {
     const records = await transact<StoredCapture[]>("readonly", store => store.getAll());
     const result: Array<Omit<Capture, "url">> = [];
+    // Recover only committed files with the exact recorded byte count.
+    // Missing or partial files remain untouched; never guess their validity.
+    for (const entry of listRecovery()) {
+      if (records.some(record => record.id === entry.id || record.localFile === entry.localFile)) {
+        clearRecovery(entry.id);
+        continue;
+      }
+      try {
+        const blob = await readRecordingFile(entry.localFile, entry.mime);
+        if (!matchesRecoveryFile(entry, blob)) continue;
+        const { bytes: _bytes, ...metadata } = entry;
+        const record: StoredCapture = { ...metadata, type: "video" };
+        await transact("readwrite", store => store.add(record));
+        records.push(record);
+        clearRecovery(entry.id);
+      } catch { /* leave journal for another attempt */ }
+    }
     for (const record of records) {
       const blob = record.localFile ? await readRecordingFile(record.localFile, record.mime || "video/webm").catch(() => undefined) : record.blob;
       if (blob?.size) result.push({ ...record, blob });
     }
     return result;
   },
-  save: (capture: Capture) => transact("readwrite", store => store.put(toStoredCapture(capture))),
+  async save(capture: Capture) {
+    const result = await transact("readwrite", store => store.put(toStoredCapture(capture)));
+    clearRecovery(capture.id);
+    return result;
+  },
   async remove(id: string) {
     const record = await transact<StoredCapture | undefined>("readonly", store => store.get(id));
     await transact("readwrite", store => store.delete(id));
+    clearRecovery(id);
     if (record?.localFile) await removeRecordingFile(record.localFile).catch(() => {});
   },
 };

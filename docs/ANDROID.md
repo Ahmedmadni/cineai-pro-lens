@@ -119,3 +119,7 @@ The in-app gallery saves media blobs and capture metadata to IndexedDB on the lo
 When the runtime supports OPFS writable files, MediaRecorder chunks are written sequentially to a private origin file and the gallery stores only its reference and metadata. A 16 MiB pending-write soft limit finalizes the recording if storage falls behind. Unsupported runtimes retain the conservative in-memory path. Disk errors surface to the user; interrupted/abandoned OPFS files may require later cleanup. This is still MediaRecorder/WebView, not CameraX; long-session and restart tests on real Android hardware remain necessary.
 
 Finalization persists gallery metadata before publishing a capture to React, including normal camera-route teardown. Storage failures stop the active owner and are surfaced; arbitrary process death during recording can still leave abandoned files, which are not silently deleted or presented as playable recordings.
+
+### Finalization recovery journal
+
+Before closing an OPFS writer the recorder stores a small local journal with its expected length, MIME and capture metadata. On gallery load a matching committed file can be restored to IndexedDB if its metadata transaction was interrupted. Missing or incomplete files are not published or silently removed. This is recovery of the finalization window, not recovery of a recording interrupted before the writer commits. The byte check does not prove decode validity; real-device forced-stop testing is still required.

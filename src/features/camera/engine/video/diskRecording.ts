@@ -65,11 +65,12 @@ export async function openDiskRecording(onFailure?: (error: unknown) => void) {
       if (!mime && chunk.type) mime = chunk.type;
       return queue.append(chunk);
     },
-    async finish(fallback: string) {
+    async finish(fallback: string, beforeCommit?: (bytes: number, mime: string) => void) {
       if (settled) return null;
       settled = true;
       try {
         await queue.drain();
+        beforeCommit?.(bytes, mime || fallback);
         await writer.close();
         const blob = await readRecordingFile(name, mime || fallback);
         if (!bytes || blob.size !== bytes) throw new Error("INCOMPLETE_RECORDING");
