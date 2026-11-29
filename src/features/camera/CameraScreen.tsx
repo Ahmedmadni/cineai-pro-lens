@@ -1,3 +1,4 @@
+import { packNativeLut } from "@/features/platform/native/camera/nativeLut";
 import { openNativePhoto, supportsNativePhoto } from "@/features/platform/native/camera/nativePhoto";
 import { usePersistentCaptures } from "./engine/gallery/usePersistentCaptures";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -394,14 +395,16 @@ export function CameraScreen() {
 
   const nativeOpening = useRef(false);
   const [nativePhotoError, setNativePhotoError] = useState<string | null>(null);
-  const launchNativePhoto = async (video = false, raw = false) => {
+  const launchNativePhoto = async (video = false, raw = false, grade = false) => {
     if (nativeOpening.current || recording || busy || isVideo) return;
     nativeOpening.current = true;
     setNativePhotoError(null);
     setActiveTool(null);
     try {
+      const lut = grade && activeLut ? packNativeLut(activeLut, settings.lutIntensity, settings.lutBlend) : undefined;
+      if (grade && !lut) throw new Error("اختر LUT أولًا");
       await suspendPreview();
-      await openNativePhoto(facing === "user", video, raw);
+      await openNativePhoto(facing === "user", video, raw, lut);
     } catch (e) {
       setNativePhotoError(e instanceof Error ? e.message : "تعذر فتح التصوير الأصلي");
     } finally {
@@ -1078,6 +1081,7 @@ export function CameraScreen() {
       {activeTool === "pro" && (
         <ProPanel
           onNativePhoto={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto() : undefined}
+          onNativeLut={supportsNativePhoto() && !!activeLut && !recording && !busy && !isVideo ? () => void launchNativePhoto(false, false, true) : undefined}
           onNativeVideo={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto(true) : undefined}
           onNativeRaw={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto(false, true) : undefined}
           orientation={orientation}

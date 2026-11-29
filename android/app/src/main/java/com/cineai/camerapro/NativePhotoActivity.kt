@@ -1,6 +1,9 @@
 package com.cineai.camerapro
 
 import android.Manifest
+import android.net.Uri
+import androidx.activity.OnBackPressedCallback
+import java.util.concurrent.Executors
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.widget.ScrollView
@@ -39,6 +42,8 @@ import androidx.core.view.WindowInsetsCompat
 /** Opt-in native JPEG camera. No WebView stream or internet is used here. */
 @OptIn(ExperimentalCamera2Interop::class)
 class NativePhotoActivity : AppCompatActivity() {
+    private var lut: NativeLut? = null
+    private val lutWorker = Executors.newSingleThreadExecutor()
     private lateinit var preview: PreviewView
     private lateinit var controller: LifecycleCameraController
     private lateinit var shutter: Button
@@ -85,6 +90,10 @@ class NativePhotoActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val bytes = intent.getByteArrayExtra("lutBytes")
+        if (bytes != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            lut = runCatching { NativeLut(intent.getIntExtra("lutSize", 0), bytes, intent.getFloatExtra("lutIntensity", -1f), intent.getStringExtra("lutBlend") ?: "") }.getOrNull()
+        }
         front = if (savedInstanceState?.containsKey("front") == true) savedInstanceState.getBoolean("front") else intent.getBooleanExtra("front", false)
         selectedCameraId = savedInstanceState?.getString("cameraId")
         val root = LinearLayout(this).apply {
@@ -104,13 +113,17 @@ class NativePhotoActivity : AppCompatActivity() {
             setPadding(12, 12, 12, 12)
         }
         root.addView(status)
+        if (lut != null) root.addView(TextView(this).apply {
+            text = "LUT: " + (intent.getStringExtra("lutName") ?: "LUT") + " · نسخة معالجة بعد الالتقاط فقط"
+            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER; textSize = 12f
+        })
         preview = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FIT_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
         root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f))
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
-        val close = Button(this).apply { text = "رجوع"; setOnClickListener { finish() } }
+        val close = Button(this).apply { text = "رجوع"; setOnClickListener { requestClose() } }
         flip = Button(this).apply { text = "تبديل"; isEnabled = false; setOnClickListener { switchCamera() } }
         shutter = Button(this).apply { text = "التقاط"; isEnabled = false; setOnClickListener { takePhoto() } }
         for (button in listOf(close, shutter, flip)) controls.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -150,6 +163,9 @@ class NativePhotoActivity : AppCompatActivity() {
         root.addView(controls)
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { requestClose() }
+        })
         controller = LifecycleCameraController(this).apply {
             setEnabledUseCases(androidx.camera.view.CameraController.IMAGE_CAPTURE)
             isTapToFocusEnabled = true
@@ -353,13 +369,34 @@ class NativePhotoActivity : AppCompatActivity() {
         try {
             controller.takePicture(output, ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                    finishSave(if (result.savedUri != null) "تم الحفظ في معرض الهاتف" else "لم يُؤكد حفظ الصورة")
+                    val uri = result.savedUri
+                    val grade = lut
+                    if (uri != null && grade != null && !isDestroyed && !isFinishing) saveLutCopy(uri, grade)
+                    else finishSave(if (uri != null) "تم الحفظ في معرض الهاتف" else "لم يُؤكد حفظ الصورة")
                 }
                 override fun onError(exception: ImageCaptureException) {
                     finishSave("تعذر التقاط الصورة أو حفظها")
                 }
             })
         } catch (e: Exception) { finishSave("تعذر التقاط الصورة") }
+    }
+
+    private fun requestClose() {
+        if (saving) { status.text = "جارٍ إنهاء الحفظ؛ الأصل لا يتغير عند المعالجة"; return }
+        finish()
+    }
+
+    private fun saveLutCopy(original: Uri, grade: NativeLut) {
+        status.text = "تم حفظ الأصل؛ جارٍ إنشاء نسخة LUT…"
+        val app = applicationContext
+        try {
+            lutWorker.execute {
+                val saved = runCatching { NativeLutExport.save(app, original, grade) }.isSuccess
+                runOnUiThread {
+                    finishSave(if (saved) "تم حفظ الأصل ونسخة LUT" else "الأصل محفوظ؛ تعذر إنشاء نسخة LUT")
+                }
+            }
+        } catch (_: Exception) { finishSave("الأصل محفوظ؛ تعذر بدء معالجة LUT") }
     }
 
     private fun finishSave(message: String) {
@@ -714,6 +751,7 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        lutWorker.shutdown()
         controlGeneration++
         controlsReady = false
         if (::controller.isInitialized) {
