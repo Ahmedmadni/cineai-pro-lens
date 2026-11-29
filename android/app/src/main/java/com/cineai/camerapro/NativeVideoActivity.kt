@@ -6,6 +6,9 @@ import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.util.Range
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -46,6 +49,13 @@ class NativeVideoActivity : AppCompatActivity() {
     private lateinit var micButton: Button
     private lateinit var flipButton: Button
     private lateinit var qualityButton: Button
+    private lateinit var fpsButton: Button
+    private lateinit var stabilizationButton: Button
+    private lateinit var savedDetails: TextView
+    private var requestedFps: Range<Int>? = null
+    private var fpsChoices: List<Range<Int>> = emptyList()
+    private var stabilizationSupported = false
+    private var stabilizationRequested = false
     private var requestedQuality: Quality? = null
     private var supportedQualities: List<Quality> = emptyList()
     private var pausePending = false
@@ -85,10 +95,13 @@ class NativeVideoActivity : AppCompatActivity() {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FIT_CENTER
         }
+        savedDetails = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f; gravity = Gravity.CENTER }
         root.addView(status)
+        root.addView(savedDetails)
         root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val settings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val videoOptions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val close = Button(this).apply { text = "رجوع"; setOnClickListener { requestClose() } }
         recordButton = Button(this).apply { text = "تسجيل"; setOnClickListener { if (recording != null) stopVideo() else startVideo() } }
         pauseButton = Button(this).apply { text = "إيقاف مؤقت"; setOnClickListener { togglePause() } }
@@ -97,6 +110,10 @@ class NativeVideoActivity : AppCompatActivity() {
         qualityButton = Button(this).apply { text = "الجودة: تلقائي"; setOnClickListener { chooseQuality() } }
         for (button in listOf(close, recordButton, pauseButton)) actions.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         for (button in listOf(micButton, flipButton, qualityButton)) settings.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        fpsButton = Button(this).apply { text = "FPS: Auto"; setOnClickListener { chooseFps() } }
+        stabilizationButton = Button(this).apply { text = "التثبيت: مغلق"; setOnClickListener { toggleStabilization() } }
+        for (button in listOf(fpsButton, stabilizationButton)) videoOptions.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(videoOptions)
         root.addView(settings)
         root.addView(actions)
         setContentView(root)
@@ -171,13 +188,20 @@ class NativeVideoActivity : AppCompatActivity() {
             val view = Preview.Builder().setTargetRotation(rotation).build()
             view.setSurfaceProvider(preview.surfaceProvider)
             val info = selector().filter(p.availableCameraInfos).firstOrNull() ?: error("NO_CAMERA")
-            supportedQualities = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
+            val capabilities = Recorder.getVideoCapabilities(info)
+            supportedQualities = capabilities.getSupportedQualities(DynamicRange.SDR)
+            stabilizationSupported = capabilities.isStabilizationSupported
+            fpsChoices = info.supportedFrameRateRanges.filter { it.lower > 0 && it.upper <= 60 }.sortedWith(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
+            if (requestedFps !in fpsChoices) requestedFps = null
             if (requestedQuality !in supportedQualities) requestedQuality = null
             val builder = Recorder.Builder()
             requestedQuality?.let { builder.setQualitySelector(QualitySelector.from(it)) }
             val recorder = builder.build()
-            val capture = VideoCapture.withOutput(recorder)
-            capture.targetRotation = rotation
+            if (!canRequestStabilization()) stabilizationRequested = false
+            val captureBuilder = VideoCapture.Builder(recorder).setTargetRotation(rotation)
+            requestedFps?.let { captureBuilder.setTargetFrameRate(it) }
+            captureBuilder.setVideoStabilizationEnabled(stabilizationRequested)
+            val capture = captureBuilder.build()
             p.bindToLifecycle(this, selector(), view, capture)
             previewUseCase = view
             video = capture
@@ -194,6 +218,54 @@ class NativeVideoActivity : AppCompatActivity() {
             refreshButtons()
             false
         }
+    }
+
+    private data class VideoOptions(val quality: Quality?, val fps: Range<Int>?, val stabilization: Boolean)
+    private fun options() = VideoOptions(requestedQuality, requestedFps, stabilizationRequested)
+    private fun restoreOptions(value: VideoOptions) {
+        requestedQuality = value.quality
+        requestedFps = value.fps
+        stabilizationRequested = value.stabilization
+    }
+
+    // Keep EIS within the documented conservative <=1080p / <=30 FPS envelope.
+    private fun canRequestStabilization(): Boolean =
+        stabilizationSupported && requestedQuality in listOf(Quality.SD, Quality.HD, Quality.FHD) &&
+            requestedFps?.upper?.let { it <= 30 } == true
+
+    private fun idleSettings() = recording == null && !starting && !stopping && !binding && streaming
+    private fun fpsLabel(range: Range<Int>?): String = when {
+        range == null -> "Auto"
+        range.lower == range.upper -> range.upper.toString()
+        else -> "${range.lower}–${range.upper}"
+    }
+
+    private fun applyOptions(old: VideoOptions) {
+        if (bindCamera()) return
+        restoreOptions(old)
+        status.text = if (bindCamera()) "تعذر تطبيق الإعداد؛ تمت استعادة الإعداد السابق"
+            else "تعذر تشغيل الكاميرا؛ ارجع وأعد فتحها"
+    }
+
+    private fun chooseFps() {
+        if (!idleSettings()) return
+        val choices: List<Range<Int>?> = listOf(null) + fpsChoices
+        AlertDialog.Builder(this)
+            .setTitle("معدل الإطارات المستهدف (قد يتغير حسب الدقة)")
+            .setSingleChoiceItems(choices.map(::fpsLabel).toTypedArray(), choices.indexOf(requestedFps)) { dialog, index ->
+                dialog.dismiss()
+                if (!idleSettings() || choices[index] == requestedFps) return@setSingleChoiceItems
+                val old = options()
+                requestedFps = choices[index]
+                applyOptions(old)
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun toggleStabilization() {
+        if (!idleSettings() || !canRequestStabilization()) return
+        val old = options()
+        stabilizationRequested = !stabilizationRequested
+        applyOptions(old)
     }
 
     private fun qualityLabel(quality: Quality?): String = when (quality) {
@@ -214,16 +286,11 @@ class NativeVideoActivity : AppCompatActivity() {
             .setSingleChoiceItems(labels, choices.indexOf(requestedQuality)) { dialog, index ->
                 dialog.dismiss()
                 if (recording != null || starting || stopping || binding) return@setSingleChoiceItems
-                val old = requestedQuality
+                val old = options()
                 val next = choices[index]
-                if (old == next) return@setSingleChoiceItems
+                if (old.quality == next) return@setSingleChoiceItems
                 requestedQuality = next
-                if (!bindCamera()) {
-                    requestedQuality = old
-                    val restored = bindCamera()
-                    status.text = if (restored) "تعذر تشغيل الجودة المختارة؛ تمت استعادة السابقة"
-                        else "تعذر تشغيل الجودة المختارة أو السابقة؛ ارجع وأعد فتح الكاميرا"
-                }
+                applyOptions(old)
             }.setNegativeButton("إلغاء", null).show()
     }
 
@@ -231,11 +298,11 @@ class NativeVideoActivity : AppCompatActivity() {
         if (recording != null || starting || stopping) return
         val p = provider ?: return
         val previous = front
-        val oldQuality = requestedQuality
+        val oldOptions = options()
         front = !front
         if (!runCatching { p.hasCamera(selector()) }.getOrDefault(false) || !bindCamera()) {
             front = previous
-            requestedQuality = oldQuality
+            restoreOptions(oldOptions)
             bindCamera()
             status.text = "الكاميرا الأخرى غير متاحة"
         }
@@ -262,6 +329,7 @@ class NativeVideoActivity : AppCompatActivity() {
         }
         starting = true
         val owner = ++generation
+        savedDetails.text = ""
         paused = false
         pausePending = false
         refreshButtons()
@@ -304,6 +372,7 @@ class NativeVideoActivity : AppCompatActivity() {
             status.text = if (usable) "تم حفظ الفيديو في معرض الهاتف"
                 else "لم يكتمل التسجيل (رمز ${event.error})؛ قد يوجد ملف غير مكتمل في المعرض"
             refreshButtons()
+            if (usable && !closeAfterSave) inspectSavedVideo(uri, owner)
             if (closeAfterSave) finish()
             return
         }
@@ -321,6 +390,43 @@ class NativeVideoActivity : AppCompatActivity() {
             else -> Unit
         }
         refreshButtons()
+    }
+
+    // Read encoded metadata off the main thread. Missing metadata is not guessed.
+    private fun inspectSavedVideo(uri: Uri, owner: Int) {
+        savedDetails.text = "جارٍ قراءة خصائص الملف المحفوظ…"
+        Thread {
+            val retriever = MediaMetadataRetriever()
+            val summary = try {
+                retriever.setDataSource(applicationContext, uri)
+                fun number(key: Int) = retriever.extractMetadata(key)?.toLongOrNull()
+                val width = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                val height = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                val rotation = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                val duration = number(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                val frames = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                    number(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT) else null
+                val audioPresent = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
+                val parts = mutableListOf<String>()
+                if (width != null && height != null && width > 0 && height > 0) {
+                    val swap = rotation == 90L || rotation == 270L
+                    parts.add(if (swap) "$height × $width" else "$width × $height")
+                }
+                if (frames != null && frames > 0 && duration != null && duration > 0)
+                    parts.add(String.format(Locale.US, "%.1f FPS متوسط تقريبي", frames * 1000.0 / duration))
+                if (duration != null && duration > 0)
+                    parts.add(String.format(Locale.US, "%.1f ثانية", duration / 1000.0))
+                if (audioPresent == "yes") parts.add("مسار صوتي موجود")
+                if (parts.isEmpty()) "تعذر قراءة خصائص الملف" else parts.joinToString(" · ")
+            } catch (_: Exception) {
+                "تم الحفظ؛ تعذر قراءة خصائص الملف"
+            } finally {
+                runCatching { retriever.release() }
+            }
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && generation == owner) savedDetails.text = summary
+            }
+        }.start()
     }
 
     private fun togglePause() {
@@ -361,7 +467,15 @@ class NativeVideoActivity : AppCompatActivity() {
         micButton.isEnabled = !active && !starting && !stopping
         flipButton.isEnabled = !active && !starting && !stopping && streaming && video != null
         qualityButton.text = "الجودة: " + qualityLabel(requestedQuality)
-        qualityButton.isEnabled = !active && !starting && !stopping && !binding && streaming && supportedQualities.isNotEmpty()
+        qualityButton.isEnabled = idleSettings() && supportedQualities.isNotEmpty()
+        fpsButton.text = "FPS: " + fpsLabel(requestedFps)
+        fpsButton.isEnabled = idleSettings() && fpsChoices.isNotEmpty()
+        stabilizationButton.text = when {
+            !canRequestStabilization() -> "التثبيت: غير متاح لهذا الإعداد"
+            stabilizationRequested -> "التثبيت: مطلوب"
+            else -> "التثبيت: مغلق"
+        }
+        stabilizationButton.isEnabled = idleSettings() && canRequestStabilization()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

@@ -141,3 +141,7 @@ From the Pro panel in photo mode, open the independent CameraX video activity (t
 ### Native video quality selection
 
 The video activity queries the active camera's SDR video capabilities via Recorder.getVideoCapabilities, exposes only the supported Quality values plus Auto, and rebinds Preview and VideoCapture with the selected QualitySelector. Quality changes are disabled during recording, and binding failure attempts to restore the previous quality. The selected profile is a request, not proof of the final encoded dimensions or frame rate. Pause/resume buttons wait for Recorder events before accepting another command. FPS and stabilization controls remain separate.
+
+### Native video FPS, stabilization and recorded metadata
+
+FPS targets come from CameraInfo supported frame-rate ranges (up to 60 fps); CameraX 1.4.x may negotiate a different rate for the chosen quality and use-case combination. EIS is offered only when the recorder advertises support, an explicit SD/HD/FHD profile is selected, and the explicit FPS upper bound is at most 30. This is a request, not a measured stabilization result. Settings are locked during capture and previous options are restored on bind failure. After successful finalization, metadata is read off the UI thread for encoded dimensions, orientation, duration, audio track presence, and approximate average FPS based on frame count and duration when available on API 28+. Missing fields are omitted. Device validation is still required.
