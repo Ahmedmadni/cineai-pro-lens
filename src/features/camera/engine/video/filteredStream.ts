@@ -18,11 +18,16 @@ export function createFilteredStream(video: HTMLVideoElement, source: MediaStrea
   let disposed = false;
   let ended = false;
   const sourceTrack = source.getVideoTracks()[0];
+  const width = canvas.width, height = canvas.height;
+  const onVisibility = () => { if (document.hidden) onEnded(); };
+  const onContextLost = () => onEnded();
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     cancelAnimationFrame(raf);
     sourceTrack?.removeEventListener("ended", onEnded);
+    document.removeEventListener("visibilitychange", onVisibility);
+    canvas.removeEventListener("webglcontextlost", onContextLost);
     captured?.getTracks().forEach(track => track.stop());
     renderer?.dispose();
     canvas.width = canvas.height = 1;
@@ -56,7 +61,8 @@ export function createFilteredStream(video: HTMLVideoElement, source: MediaStrea
     let lastVideoTime = -1;
     const tick = (now: number) => {
       if (disposed || ended) return;
-      if (video.srcObject !== source || sourceTrack?.readyState !== "live") {
+      if (video.srcObject !== source || sourceTrack?.readyState !== "live" || document.hidden ||
+          video.videoWidth !== width || video.videoHeight !== height) {
         onEnded();
         return;
       }
@@ -69,6 +75,8 @@ export function createFilteredStream(video: HTMLVideoElement, source: MediaStrea
       raf = requestAnimationFrame(tick);
     };
     sourceTrack?.addEventListener("ended", onEnded);
+    document.addEventListener("visibilitychange", onVisibility);
+    canvas.addEventListener("webglcontextlost", onContextLost);
     raf = requestAnimationFrame(tick);
     return { stream, filter: options.name, dispose };
   } catch (error) {

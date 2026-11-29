@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAppLifecycle } from "@/features/platform/native";
 import type { Capture, Mode } from "../types";
 import type { RecordingSource } from "../engine/video/filteredStream";
 import { RecordingSession, recorderFormats } from "./recordingSession";
@@ -84,14 +85,15 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
         active.ondataavailable = e => session.append(e.data);
         active.onerror = () => {
           session.discard();
-          if (mounted.current) setRecordingError("توقف تسجيل الفيديو بسبب خطأ في الترميز");
+          if (mounted.current && recorderRef.current === active) setRecordingError("توقف تسجيل الفيديو بسبب خطأ في الترميز");
           try { if (active.state !== "inactive") active.stop(); } catch { /* recorder already failed */ }
           reset(active);
         };
         active.onstop = () => {
+          const isCurrent = recorderRef.current === active;
           const blob = session.finish(active.mimeType);
           reset(active);
-          if (!mounted.current) return;
+          if (!mounted.current || !isCurrent) return;
           if (!blob) {
             setRecordingError(current => current ?? "لم ينتج التسجيل ملف فيديو صالحًا");
             return;
@@ -128,6 +130,8 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     try { rec.stop(); clearTimer(); }
     catch { reset(rec); setRecordingError("تعذر إنهاء التسجيل"); }
   }, [clearTimer, reset]);
+  // Finalize on native background even when the frame scheduler is suspended.
+  useAppLifecycle(useCallback(state => { if (state === "background") stop(); }, [stop]));
   const pause = useCallback(() => {
     const rec = recorderRef.current;
     if (!rec || rec.state !== "recording") return;

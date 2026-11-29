@@ -159,11 +159,13 @@ void main() {
 }`;
 
 function compile(gl: WebGL2RenderingContext, type: number, src: string) {
-  const s = gl.createShader(type)!;
+  const s = gl.createShader(type);
+  if (!s) return null;
   gl.shaderSource(s, src);
   gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
     console.error("[FilterRenderer] shader error:", gl.getShaderInfoLog(s));
+    gl.deleteShader(s);
     return null;
   }
   return s;
@@ -190,6 +192,7 @@ export class WebGLFilterRenderer {
   readonly ok: boolean;
   private gl: WebGL2RenderingContext | null = null;
   private program: WebGLProgram | null = null;
+  private buffer: WebGLBuffer | null = null;
   private tex: WebGLTexture | null = null;
   private lutTex: WebGLTexture | null = null;
   private uploadedLutId: string | null = null;
@@ -205,15 +208,22 @@ export class WebGLFilterRenderer {
 
     const vs = compile(gl, gl.VERTEX_SHADER, VERT);
     const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
-    if (!vs || !fs) { this.ok = false; return; }
-    const p = gl.createProgram()!;
+    if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      this.ok = false; this.dispose(); return;
+    }
+    const p = gl.createProgram();
+    if (!p) { gl.deleteShader(vs); gl.deleteShader(fs); this.ok = false; this.dispose(); return; }
     gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { this.ok = false; return; }
+    gl.deleteShader(vs); gl.deleteShader(fs);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { gl.deleteProgram(p); this.ok = false; this.dispose(); return; }
     this.program = p;
     gl.useProgram(p);
 
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    this.buffer = gl.createBuffer();
+    if (!this.buffer) { this.ok = false; this.dispose(); return; }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(p, "a_pos");
     gl.enableVertexAttribArray(loc);
@@ -342,6 +352,11 @@ export class WebGLFilterRenderer {
     if (this.tex) gl.deleteTexture(this.tex);
     if (this.lutTex) gl.deleteTexture(this.lutTex);
     if (this.program) gl.deleteProgram(this.program);
+    if (this.buffer) gl.deleteBuffer(this.buffer);
+    this.tex = null;
+    this.lutTex = null;
+    this.program = null;
+    this.buffer = null;
     this.gl = null;
   }
 }
