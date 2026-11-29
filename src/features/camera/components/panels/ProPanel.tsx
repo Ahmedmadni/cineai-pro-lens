@@ -1,3 +1,4 @@
+import { HardwareInventory } from "./HardwareInventory";
 import { Gauge, Timer as TimerIcon, Thermometer, Activity, Eye, Sparkles } from "lucide-react";
 import { FloatingPanel, PanelChip, PanelSection, PanelToggle } from "../shell/FloatingPanel";
 import { ISO_VALUES, SHUTTER_VALUES, WB_PRESETS, formatShutter } from "../../constants/specs";
@@ -43,6 +44,7 @@ export function ProPanel(p: Props) {
         </div>
       </PanelSection>
 
+      <HardwareInventory />
       <PanelSection title="أدوات الرؤية الاحترافية">
         <div className="space-y-2">
           <PanelToggle label="هيستوغرام مباشر" icon={<Activity className="h-4 w-4" />} value={p.settings.showHistogram} onChange={(v) => p.update("showHistogram", v)} />

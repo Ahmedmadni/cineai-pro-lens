@@ -70,7 +70,7 @@ export const androidWebViewProvider: CameraProvider = {
     ...WEB_INFO,
     kind: "web-getusermedia",
     label: "Android WebView (getUserMedia)",
-    native: true,
+    native: false,
   },
 };
 
