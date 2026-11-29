@@ -14,6 +14,7 @@ type Props = {
   onClose: () => void;
   onNativePhoto?: () => void;
   onNativeVideo?: () => void;
+  onNativeRaw?: () => void;
 };
 
 export function ProPanel(p: Props) {
@@ -57,6 +58,12 @@ export function ProPanel(p: Props) {
         <PanelSection title="CameraX · فيديو أصلي تجريبي">
           <button type="button" onClick={p.onNativeVideo} className="w-full rounded-xl border border-white/20 p-3 text-sm font-bold">فتح تسجيل الفيديو الأصلي</button>
           <p className="mt-2 text-xs text-white/60">حفظ مباشر MP4 في معرض الهاتف مع صوت اختياري، دون الفلاتر السينمائية.</p>
+        </PanelSection>
+      )}
+      {p.onNativeRaw && (
+        <PanelSection title="RAW · DNG تجريبي">
+          <button type="button" onClick={p.onNativeRaw} className="w-full rounded-xl border border-white/20 p-3 text-sm font-bold">فتح التصوير الخام</button>
+          <p className="mt-2 text-xs text-white/60">ملفات DNG من الحساس على الكاميرات المدعومة فقط، دون الفلاتر.</p>
         </PanelSection>
       )}
       <HardwareInventory />

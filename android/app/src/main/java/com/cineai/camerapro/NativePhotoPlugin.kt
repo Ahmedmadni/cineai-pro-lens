@@ -13,7 +13,11 @@ import com.getcapacitor.annotation.CapacitorPlugin
 class NativePhotoPlugin : Plugin() {
     @PluginMethod
     fun open(call: PluginCall) {
-        val target = if (call.getBoolean("video", false) == true) NativeVideoActivity::class.java else NativePhotoActivity::class.java
+        val target = when {
+            call.getBoolean("raw", false) == true -> NativeRawActivity::class.java
+            call.getBoolean("video", false) == true -> NativeVideoActivity::class.java
+            else -> NativePhotoActivity::class.java
+        }
         val intent = Intent(context, target)
         intent.putExtra("front", call.getBoolean("front", false) == true)
         startActivityForResult(call, intent, "onPhotoClosed")

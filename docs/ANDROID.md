@@ -149,3 +149,7 @@ FPS targets come from CameraInfo supported frame-rate ranges (up to 60 fps); Cam
 ### Native HDR video
 
 SDR remains the default. HLG 10-bit and HDR10 10-bit are selectable only when Recorder reports the explicit dynamic range and a supported quality. Changing range resets FPS and quality to automatic and disables EIS; the selected range is passed to VideoCapture.Builder and prior options restored if binding fails. File inspection uses MediaExtractor to report HLG/PQ/SDR transfer metadata if present, without inferring bit depth or HDR10 certification from the transfer alone. Preview/display HDR fidelity, combinations with FPS, and actual encoded output require device tests.
+
+### Experimental RAW/DNG capture (CameraX 1.5.3)
+
+Separate RAW-only activity; requires both Camera2 RAW capability and CameraX OUTPUT_FORMAT_RAW support. It binds the independently exposed camera ID and uses the genuine ImageCapture RAW output. Staging is app-private; on API 29+ the DNG is copied via a pending MediaStore row, published only after a complete copy; older Android uses Pictures and media scanning. Failed export retains the staged file and offers retry in the current activity. Process-death recovery of retained files is not implemented yet. JPEG, video and RAW are distinct entry points. This upgrades all CameraX modules together; full regression build and device validation are required before promotion.
