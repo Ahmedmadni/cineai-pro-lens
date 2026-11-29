@@ -31,7 +31,7 @@ export function useFilterEngine({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const r = new WebGLFilterRenderer(canvas);
-    if (!r.ok) { setSupported(false); return; }
+    if (!r.ok) { r.dispose(); setSupported(false); return; }
     rendererRef.current = r;
     setSupported(true);
 
@@ -81,6 +81,8 @@ export function useFilterEngine({
       cancel();
       if (!document.hidden) { lastTime = -1; schedule(); }
     };
+    const onLost = () => { stopped = true; cancel(); r.dispose(); rendererRef.current = null; setSupported(false); };
+    canvas.addEventListener("webglcontextlost", onLost);
     document.addEventListener("visibilitychange", onVisibility);
     schedule();
 
@@ -88,6 +90,7 @@ export function useFilterEngine({
       stopped = true;
       cancel();
       document.removeEventListener("visibilitychange", onVisibility);
+      canvas.removeEventListener("webglcontextlost", onLost);
       r.dispose();
       rendererRef.current = null;
     };
