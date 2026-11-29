@@ -18,6 +18,8 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   const streamRef = useRef<MediaStream | null>(null);
   const gate = useRef(new StreamRequestGate());
   const background = useRef(false);
+  const suspended = useRef(false);
+  const pending = useRef(new Set<Promise<MediaStream>>());
   const stop = useCallback(() => {
     gate.current.invalidate();
     const stream = streamRef.current;
@@ -39,7 +41,7 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   });
 
   const start = useCallback(async () => {
-    if (background.current || (typeof document !== "undefined" && document.hidden)) return;
+    if (suspended.current || background.current || (typeof document !== "undefined" && document.hidden)) return;
     stop();
     const request = gate.current.begin();
     try {
@@ -47,13 +49,15 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
       setReady(false);
       const provider = getCameraProvider();
       const res = RESOLUTIONS[resolution];
-      const stream = await provider.open({
+      const opening = provider.open({
         facing,
         width: res.w,
         height: res.h,
         fps,
         audio,
       });
+      pending.current.add(opening);
+      const stream = await opening.finally(() => pending.current.delete(opening));
       if (!gate.current.accept(request, stream)) return;
       streamRef.current = stream;
       if (videoRef.current) {
@@ -127,5 +131,22 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
     await getCameraProvider().applyConstraints(stream, advanced);
   }, []);
 
-  return { videoRef, streamRef, error, ready, caps, start, applyConstraints };
+  const suspendPreview = useCallback(async () => {
+    suspended.current = true;
+    stop();
+    setReady(false);
+    const openings = [...pending.current];
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled(openings),
+        new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("الكاميرا السابقة لم تتحرر بعد")), 2500); }),
+      ]);
+    } finally { if (timeout) clearTimeout(timeout); }
+  }, [stop]);
+  const resumePreview = useCallback(() => {
+    suspended.current = false;
+    void startRef.current();
+  }, []);
+  return { videoRef, streamRef, error, ready, caps, start, applyConstraints, suspendPreview, resumePreview };
 }

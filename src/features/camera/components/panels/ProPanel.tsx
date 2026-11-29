@@ -12,6 +12,7 @@ type Props = {
   update: <K extends keyof Settings>(k: K, v: Settings[K]) => void;
   caps: DeviceCapabilities;
   onClose: () => void;
+  onNativePhoto?: () => void;
 };
 
 export function ProPanel(p: Props) {
@@ -45,6 +46,12 @@ export function ProPanel(p: Props) {
         </div>
       </PanelSection>
 
+      {p.onNativePhoto && (
+        <PanelSection title="CameraX · محرك أصلي تجريبي">
+          <button type="button" onClick={p.onNativePhoto} className="w-full rounded-xl bg-primary p-3 text-sm font-bold text-primary-foreground">فتح التصوير الأصلي</button>
+          <p className="mt-2 text-xs text-white/60">صور JPEG في معرض الهاتف؛ الفلاتر والفيديو ما زالا في المحرك السابق.</p>
+        </PanelSection>
+      )}
       <HardwareInventory />
       <PanelSection title="أدوات الرؤية الاحترافية">
         <div className="space-y-2">

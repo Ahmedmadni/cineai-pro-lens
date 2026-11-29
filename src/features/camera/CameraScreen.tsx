@@ -1,3 +1,4 @@
+import { openNativePhoto, supportsNativePhoto } from "@/features/platform/native/camera/nativePhoto";
 import { usePersistentCaptures } from "./engine/gallery/usePersistentCaptures";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Capture, Facing, FilterCategory, Mode } from "./types";
@@ -135,7 +136,7 @@ export function CameraScreen() {
     return settings.fps;
   }, [settings.mode, settings.fps]);
 
-  const { videoRef, streamRef, error, ready, caps, start, applyConstraints } = useCameraStream({
+  const { videoRef, streamRef, error, ready, caps, start, applyConstraints, suspendPreview, resumePreview } = useCameraStream({
     facing,
     resolution: settings.resolution,
     fps: effectiveFps,
@@ -390,6 +391,24 @@ export function CameraScreen() {
     snap,
     update,
   ]);
+
+  const nativeOpening = useRef(false);
+  const [nativePhotoError, setNativePhotoError] = useState<string | null>(null);
+  const launchNativePhoto = async () => {
+    if (nativeOpening.current || recording || busy) return;
+    nativeOpening.current = true;
+    setNativePhotoError(null);
+    setActiveTool(null);
+    try {
+      await suspendPreview();
+      await openNativePhoto(facing === "user");
+    } catch (e) {
+      setNativePhotoError(e instanceof Error ? e.message : "تعذر فتح التصوير الأصلي");
+    } finally {
+      nativeOpening.current = false;
+      resumePreview();
+    }
+  };
 
   const flipCamera = () => setFacing((f) => (f === "user" ? "environment" : "user"));
   const cycleTimer = () =>
@@ -724,6 +743,11 @@ export function CameraScreen() {
             <button type="button" className="shrink-0 text-primary" onClick={dismissGalleryError}>إغلاق</button>
           </div>
         )}
+        {nativePhotoError && (
+          <div role="alert" className="absolute inset-x-4 top-48 z-[60] rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl">
+            {nativePhotoError} <button onClick={() => setNativePhotoError(null)}>إغلاق</button>
+          </div>
+        )}
         {/* Stream error */}
         {error && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/90 p-6 text-center">
@@ -1053,6 +1077,7 @@ export function CameraScreen() {
       )}
       {activeTool === "pro" && (
         <ProPanel
+          onNativePhoto={supportsNativePhoto() && !recording && !busy ? () => void launchNativePhoto() : undefined}
           orientation={orientation}
           settings={settings}
           update={update}
