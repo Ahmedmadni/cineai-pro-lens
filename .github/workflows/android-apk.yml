@@ -8,6 +8,11 @@ on:
     tags:
       - "v*"
 
+# Superseded pushes on the same ref should not consume another full build.
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   apk:
     runs-on: ubuntu-24.04

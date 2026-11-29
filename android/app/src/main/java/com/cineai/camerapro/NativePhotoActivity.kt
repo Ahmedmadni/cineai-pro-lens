@@ -42,6 +42,9 @@ class NativePhotoActivity : AppCompatActivity() {
     private var controlsReady = false
     private var saving = false
     private var bound = false
+    private var initializing = false
+    private var hasFront = false
+    private var hasBack = false
     private var front = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,7 +125,31 @@ class NativePhotoActivity : AppCompatActivity() {
     private fun selector() = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
 
     private fun bindCamera() {
-        if (bound || isFinishing || isDestroyed) return
+        if (bound || initializing || isFinishing || isDestroyed) return
+        initializing = true
+        status.text = "جارٍ تهيئة CameraX…"
+        val initialized = controller.initializationFuture
+        initialized.addListener({
+            initializing = false
+            if (isFinishing || isDestroyed) return@addListener
+            try {
+                initialized.get()
+                hasFront = controller.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+                hasBack = controller.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+                if (!hasFront && !hasBack) {
+                    status.text = "لا توجد كاميرا مدعومة"
+                    return@addListener
+                }
+                if (front && !hasFront) front = false
+                if (!front && !hasBack) front = true
+                attachCamera()
+            } catch (e: Exception) {
+                status.text = "تعذرت تهيئة CameraX. يمكنك الرجوع للمحرك السابق."
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun attachCamera() {
         try {
             controller.cameraSelector = selector()
             controller.bindToLifecycle(this)
@@ -132,7 +159,7 @@ class NativePhotoActivity : AppCompatActivity() {
                 val streaming = state == PreviewView.StreamState.STREAMING
                 controlsReady = streaming
                 shutter.isEnabled = streaming && !saving
-                flip.isEnabled = streaming && !saving
+                flip.isEnabled = streaming && !saving && hasFront && hasBack
                 refreshControls()
                 if (streaming && !saving) status.text = "CameraX · اضغط للتركيز أو قرّب بإصبعين"
             }
@@ -146,7 +173,7 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     private fun switchCamera() {
-        if (!bound || saving || !controlsReady) return
+        if (!bound || saving || !controlsReady || !hasFront || !hasBack) return
         val old = front
         controlGeneration++
         controlsReady = false
@@ -161,14 +188,14 @@ class NativePhotoActivity : AppCompatActivity() {
             runCatching { controller.cameraSelector = selector() }
             controlsReady = preview.previewStreamState.value == PreviewView.StreamState.STREAMING
             shutter.isEnabled = controlsReady
-            flip.isEnabled = controlsReady
+            flip.isEnabled = controlsReady && hasFront && hasBack
             refreshControls()
             status.text = "الكاميرا الأخرى غير متاحة"
         }
     }
 
     private fun takePhoto() {
-        if (!bound || saving || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
+        if (!bound || !controlsReady || saving || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
         saving = true
         shutter.isEnabled = false
         flip.isEnabled = false
@@ -198,7 +225,7 @@ class NativePhotoActivity : AppCompatActivity() {
         saving = false
         status.text = message
         shutter.isEnabled = preview.previewStreamState.value == PreviewView.StreamState.STREAMING
-        flip.isEnabled = bound && controlsReady
+        flip.isEnabled = bound && controlsReady && hasFront && hasBack
         refreshControls()
     }
 
@@ -286,7 +313,12 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        if (::controller.isInitialized) controller.unbind()
+        controlGeneration++
+        controlsReady = false
+        if (::controller.isInitialized) {
+            preview.controller = null
+            controller.unbind()
+        }
         super.onDestroy()
     }
 }
