@@ -19,6 +19,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.core.DynamicRange
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -41,6 +45,12 @@ class NativeVideoActivity : AppCompatActivity() {
     private lateinit var pauseButton: Button
     private lateinit var micButton: Button
     private lateinit var flipButton: Button
+    private lateinit var qualityButton: Button
+    private var requestedQuality: Quality? = null
+    private var supportedQualities: List<Quality> = emptyList()
+    private var pausePending = false
+    private var binding = false
+    private var lastPreviewState = false
     private var provider: ProcessCameraProvider? = null
     private var video: VideoCapture<Recorder>? = null
     private var previewUseCase: Preview? = null
@@ -84,8 +94,9 @@ class NativeVideoActivity : AppCompatActivity() {
         pauseButton = Button(this).apply { text = "إيقاف مؤقت"; setOnClickListener { togglePause() } }
         micButton = Button(this).apply { text = "الصوت: مغلق"; setOnClickListener { toggleAudio() } }
         flipButton = Button(this).apply { text = "تبديل الكاميرا"; setOnClickListener { flipCamera() } }
+        qualityButton = Button(this).apply { text = "الجودة: تلقائي"; setOnClickListener { chooseQuality() } }
         for (button in listOf(close, recordButton, pauseButton)) actions.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        for (button in listOf(micButton, flipButton)) settings.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        for (button in listOf(micButton, flipButton, qualityButton)) settings.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(settings)
         root.addView(actions)
         setContentView(root)
@@ -94,7 +105,8 @@ class NativeVideoActivity : AppCompatActivity() {
             override fun handleOnBackPressed() { requestClose() }
         })
         preview.previewStreamState.observe(this) { state ->
-            streaming = state == PreviewView.StreamState.STREAMING
+            lastPreviewState = state == PreviewView.StreamState.STREAMING
+            streaming = lastPreviewState && video != null && !binding
             refreshButtons()
         }
         refreshButtons()
@@ -148,7 +160,9 @@ class NativeVideoActivity : AppCompatActivity() {
 
     private fun bindCamera(): Boolean {
         val p = provider ?: return false
+        binding = true
         streaming = false
+        lastPreviewState = false
         video = null
         refreshButtons()
         return try {
@@ -156,30 +170,72 @@ class NativeVideoActivity : AppCompatActivity() {
             val rotation = preview.display?.rotation ?: Surface.ROTATION_0
             val view = Preview.Builder().setTargetRotation(rotation).build()
             view.setSurfaceProvider(preview.surfaceProvider)
-            val recorder = Recorder.Builder().build()
+            val info = selector().filter(p.availableCameraInfos).firstOrNull() ?: error("NO_CAMERA")
+            supportedQualities = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
+            if (requestedQuality !in supportedQualities) requestedQuality = null
+            val builder = Recorder.Builder()
+            requestedQuality?.let { builder.setQualitySelector(QualitySelector.from(it)) }
+            val recorder = builder.build()
             val capture = VideoCapture.withOutput(recorder)
             capture.targetRotation = rotation
             p.bindToLifecycle(this, selector(), view, capture)
             previewUseCase = view
             video = capture
+            binding = false
+            streaming = lastPreviewState
             status.text = "جاهز للتسجيل عند بدء المعاينة"
             refreshButtons()
             true
         } catch (_: Exception) {
             previewUseCase = null
+            binding = false
+            streaming = false
             status.text = "تعذر تشغيل الكاميرا للفيديو"
             refreshButtons()
             false
         }
     }
 
+    private fun qualityLabel(quality: Quality?): String = when (quality) {
+        Quality.UHD -> "UHD / 4K"
+        Quality.FHD -> "FHD / 1080p"
+        Quality.HD -> "HD / 720p"
+        Quality.SD -> "SD"
+        null -> "تلقائي"
+        else -> quality.toString()
+    }
+
+    private fun chooseQuality() {
+        if (recording != null || starting || stopping || binding || !streaming) return
+        val choices: List<Quality?> = listOf(null) + supportedQualities
+        val labels = choices.map(::qualityLabel).toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("جودة الفيديو المدعومة")
+            .setSingleChoiceItems(labels, choices.indexOf(requestedQuality)) { dialog, index ->
+                dialog.dismiss()
+                if (recording != null || starting || stopping || binding) return@setSingleChoiceItems
+                val old = requestedQuality
+                val next = choices[index]
+                if (old == next) return@setSingleChoiceItems
+                requestedQuality = next
+                if (!bindCamera()) {
+                    requestedQuality = old
+                    val restored = bindCamera()
+                    status.text = if (restored) "تعذر تشغيل الجودة المختارة؛ تمت استعادة السابقة"
+                        else "تعذر تشغيل الجودة المختارة أو السابقة؛ ارجع وأعد فتح الكاميرا"
+                }
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
     private fun flipCamera() {
         if (recording != null || starting || stopping) return
         val p = provider ?: return
         val previous = front
+        val oldQuality = requestedQuality
         front = !front
         if (!runCatching { p.hasCamera(selector()) }.getOrDefault(false) || !bindCamera()) {
             front = previous
+            requestedQuality = oldQuality
             bindCamera()
             status.text = "الكاميرا الأخرى غير متاحة"
         }
@@ -207,6 +263,7 @@ class NativeVideoActivity : AppCompatActivity() {
         starting = true
         val owner = ++generation
         paused = false
+        pausePending = false
         refreshButtons()
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, "cineai-video-${System.currentTimeMillis()}.mp4")
@@ -242,6 +299,7 @@ class NativeVideoActivity : AppCompatActivity() {
             starting = false
             stopping = false
             paused = false
+            pausePending = false
             if (isDestroyed || isFinishing) return
             status.text = if (usable) "تم حفظ الفيديو في معرض الهاتف"
                 else "لم يكتمل التسجيل (رمز ${event.error})؛ قد يوجد ملف غير مكتمل في المعرض"
@@ -252,8 +310,8 @@ class NativeVideoActivity : AppCompatActivity() {
         if (isDestroyed || isFinishing) return
         when (event) {
             is VideoRecordEvent.Start -> { starting = false; status.text = "جارٍ التسجيل" }
-            is VideoRecordEvent.Pause -> paused = true
-            is VideoRecordEvent.Resume -> paused = false
+            is VideoRecordEvent.Pause -> { paused = true; pausePending = false }
+            is VideoRecordEvent.Resume -> { paused = false; pausePending = false }
             is VideoRecordEvent.Status -> {
                 if (!stopping) {
                     val seconds = event.recordingStats.recordedDurationNanos / 1_000_000_000L
@@ -267,9 +325,11 @@ class NativeVideoActivity : AppCompatActivity() {
 
     private fun togglePause() {
         val active = recording ?: return
-        if (starting || stopping) return
+        if (starting || stopping || pausePending) return
+        pausePending = true
+        refreshButtons()
         try { if (paused) active.resume() else active.pause() }
-        catch (_: Exception) { status.text = "تعذر تغيير حالة التسجيل" }
+        catch (_: Exception) { pausePending = false; status.text = "تعذر تغيير حالة التسجيل"; refreshButtons() }
     }
 
     private fun stopVideo() {
@@ -296,10 +356,12 @@ class NativeVideoActivity : AppCompatActivity() {
         recordButton.text = if (active) "إنهاء" else "تسجيل"
         recordButton.isEnabled = !stopping && (active || (!starting && streaming && video != null))
         pauseButton.text = if (paused) "استئناف" else "إيقاف مؤقت"
-        pauseButton.isEnabled = active && !starting && !stopping
+        pauseButton.isEnabled = active && !starting && !stopping && !pausePending
         micButton.text = if (audio) "الصوت: مفعّل" else "الصوت: مغلق"
         micButton.isEnabled = !active && !starting && !stopping
         flipButton.isEnabled = !active && !starting && !stopping && streaming && video != null
+        qualityButton.text = "الجودة: " + qualityLabel(requestedQuality)
+        qualityButton.isEnabled = !active && !starting && !stopping && !binding && streaming && supportedQualities.isNotEmpty()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

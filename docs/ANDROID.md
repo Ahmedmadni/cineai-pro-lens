@@ -137,3 +137,7 @@ The native picker lists only camera IDs returned by CameraManager and accepted b
 ### Experimental native video path
 
 From the Pro panel in photo mode, open the independent CameraX video activity (the WebView stream is suspended first). It uses VideoCapture<Recorder> and MediaStoreOutputOptions for direct MP4 output; audio is opt-in with its own permission, and pause/resume/stop are supported. Camera switching is locked during recording; backgrounding stops it and normal close waits for finalization. Failed nonempty clips are not silently deleted. Video quality uses the Recorder default; no 4K, native filters, physical lens selection or manual sensor video controls are claimed. Device testing for rotation, audio denial, storage, and interruption remains required.
+
+### Native video quality selection
+
+The video activity queries the active camera's SDR video capabilities via Recorder.getVideoCapabilities, exposes only the supported Quality values plus Auto, and rebinds Preview and VideoCapture with the selected QualitySelector. Quality changes are disabled during recording, and binding failure attempts to restore the previous quality. The selected profile is a request, not proof of the final encoded dimensions or frame rate. Pause/resume buttons wait for Recorder events before accepting another command. FPS and stabilization controls remain separate.
