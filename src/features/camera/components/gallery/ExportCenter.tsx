@@ -1,3 +1,4 @@
+import { videoFormat } from "../../engine/video/videoFormat";
 // Wave C3 — Export center.
 // Format / quality / resolution / watermark / filename template, plus a live
 // background queue view (pause, resume, cancel, retry) backed by CaptureQueue.
@@ -55,7 +56,7 @@ export function ExportCenter({ capture, onClose }: Props) {
       kind: "export",
       priority: 8,
       maxAttempts: 2,
-      label: `${name}.${isPhoto ? format : "webm"}`,
+      label: `${name}.${isPhoto ? format : videoFormat(capture.blob.type).extension}`,
       run: async (report) => {
         report(0.1);
         let blob: Blob;
@@ -76,7 +77,7 @@ export function ExportCenter({ capture, onClose }: Props) {
         report(0.85);
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = `${name}.${isPhoto ? format : "webm"}`;
+        a.download = `${name}.${isPhoto ? format : videoFormat(capture.blob.type).extension}`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 2000);
         report(1);

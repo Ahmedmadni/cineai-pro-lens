@@ -4,6 +4,8 @@ import { useSettingsStore } from "./hooks/useSettingsStore";
 import { useCameraStream } from "./hooks/useCameraStream";
 import { manualConstraints } from "./hooks/manualConstraints";
 import { useCapture } from "./hooks/useCapture";
+import { createFilteredStream } from "./engine/video/filteredStream";
+import { videoFormat } from "./engine/video/videoFormat";
 import { useRecorder } from "./hooks/useRecorder";
 import { useAudioMeter } from "./hooks/useAudioMeter";
 import { useHistogram } from "./hooks/useHistogram";
@@ -155,6 +157,8 @@ export function CameraScreen() {
   });
 
   const computational = useComputationalCapture({ videoRef, onCapture });
+  const { get: getLut } = useLuts();
+  const activeLut = getLut(settings.lutId);
 
   const {
     recording,
@@ -172,6 +176,18 @@ export function CameraScreen() {
     filterName: filterDef.name,
     mode: settings.mode,
     speed: modeDef.defaults?.speed,
+    createSource: (source, onEnded) => {
+      const mirror = facing === "user" && settings.mirror;
+      if (filterDef.id === "none" && !activeLut && !mirror) return { stream: source, filter: "بدون فلتر", dispose() {} };
+      const video = videoRef.current;
+      if (!video) throw new Error("معاينة الفيديو غير جاهزة");
+      if (activeLut && !settings.useFilterEngine) throw new Error("فعّل محرك الفلاتر الرسومي لتسجيل LUT");
+      return createFilteredStream(video, source, {
+        gpu: settings.useFilterEngine, css: filterCss, fps: effectiveFps, onEnded,
+        name: [filterDef.id !== "none" ? filterDef.name : null, activeLut ? "LUT" : null].filter(Boolean).join(" + ") || "بدون فلتر",
+        inputs: { params: filterParams, mirror, split: { enabled: false, fraction: 0.5 }, lut: { enabled: !!activeLut, lut: activeLut, intensity: settings.lutIntensity, blend: settings.lutBlend }, colorSpace: settings.colorSpace },
+      });
+    },
     onCapture,
   });
 
@@ -205,8 +221,6 @@ export function CameraScreen() {
   const mirroredPreview = facing === "user" && settings.mirror;
 
   // Wave C1/C2 — GPU filter engine + LUT engine. Renders to overlay canvas.
-  const { get: getLut } = useLuts();
-  const activeLut = getLut(settings.lutId);
   const filterEngine = useFilterEngine({
     videoRef,
     canvasRef: glCanvasRef,
@@ -394,13 +408,14 @@ export function CameraScreen() {
   // in the browser it falls back to a normal download.
   const downloadCapture = async (cap: Capture) => {
     const isPhoto = cap.type === "photo";
-    const fileName = `cineai-${cap.type}-${cap.id.slice(0, 8)}.${isPhoto ? "jpg" : "webm"}`;
+    const format = videoFormat(cap.blob.type);
+    const fileName = `cineai-${cap.type}-${cap.id.slice(0, 8)}.${isPhoto ? "jpg" : format.extension}`;
     try {
       const blob = await (await fetch(cap.url)).blob();
       const res = await saveMedia({
         blob,
         fileName,
-        mimeType: isPhoto ? "image/jpeg" : "video/webm",
+        mimeType: isPhoto ? "image/jpeg" : format.mime,
       });
       haptic(res.ok ? "success" : "warning");
     } catch {
