@@ -145,3 +145,7 @@ The video activity queries the active camera's SDR video capabilities via Record
 ### Native video FPS, stabilization and recorded metadata
 
 FPS targets come from CameraInfo supported frame-rate ranges (up to 60 fps); CameraX 1.4.x may negotiate a different rate for the chosen quality and use-case combination. EIS is offered only when the recorder advertises support, an explicit SD/HD/FHD profile is selected, and the explicit FPS upper bound is at most 30. This is a request, not a measured stabilization result. Settings are locked during capture and previous options are restored on bind failure. After successful finalization, metadata is read off the UI thread for encoded dimensions, orientation, duration, audio track presence, and approximate average FPS based on frame count and duration when available on API 28+. Missing fields are omitted. Device validation is still required.
+
+### Native HDR video
+
+SDR remains the default. HLG 10-bit and HDR10 10-bit are selectable only when Recorder reports the explicit dynamic range and a supported quality. Changing range resets FPS and quality to automatic and disables EIS; the selected range is passed to VideoCapture.Builder and prior options restored if binding fails. File inspection uses MediaExtractor to report HLG/PQ/SDR transfer metadata if present, without inferring bit depth or HDR10 certification from the transfer alone. Preview/display HDR fidelity, combinations with FPS, and actual encoded output require device tests.

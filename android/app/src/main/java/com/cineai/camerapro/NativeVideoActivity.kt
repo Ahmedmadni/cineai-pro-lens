@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.util.Range
 import android.os.Build
@@ -50,6 +52,9 @@ class NativeVideoActivity : AppCompatActivity() {
     private lateinit var flipButton: Button
     private lateinit var qualityButton: Button
     private lateinit var fpsButton: Button
+    private lateinit var rangeButton: Button
+    private var requestedRange = DynamicRange.SDR
+    private var supportedRanges: List<DynamicRange> = listOf(DynamicRange.SDR)
     private lateinit var stabilizationButton: Button
     private lateinit var savedDetails: TextView
     private var requestedFps: Range<Int>? = null
@@ -112,7 +117,8 @@ class NativeVideoActivity : AppCompatActivity() {
         for (button in listOf(micButton, flipButton, qualityButton)) settings.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         fpsButton = Button(this).apply { text = "FPS: Auto"; setOnClickListener { chooseFps() } }
         stabilizationButton = Button(this).apply { text = "التثبيت: مغلق"; setOnClickListener { toggleStabilization() } }
-        for (button in listOf(fpsButton, stabilizationButton)) videoOptions.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        rangeButton = Button(this).apply { text = "SDR"; setOnClickListener { chooseDynamicRange() } }
+        for (button in listOf(fpsButton, stabilizationButton, rangeButton)) videoOptions.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(videoOptions)
         root.addView(settings)
         root.addView(actions)
@@ -189,7 +195,13 @@ class NativeVideoActivity : AppCompatActivity() {
             view.setSurfaceProvider(preview.surfaceProvider)
             val info = selector().filter(p.availableCameraInfos).firstOrNull() ?: error("NO_CAMERA")
             val capabilities = Recorder.getVideoCapabilities(info)
-            supportedQualities = capabilities.getSupportedQualities(DynamicRange.SDR)
+            // Only advertise explicit HDR encodings supported by this Recorder/camera.
+            val candidates = listOf(DynamicRange.SDR, DynamicRange.HLG_10_BIT, DynamicRange.HDR10_10_BIT)
+            supportedRanges = candidates.filter { range ->
+                capabilities.isDynamicRangeSupported(range) && capabilities.getSupportedQualities(range).isNotEmpty()
+            }
+            if (requestedRange !in supportedRanges) requestedRange = DynamicRange.SDR
+            supportedQualities = capabilities.getSupportedQualities(requestedRange)
             stabilizationSupported = capabilities.isStabilizationSupported
             fpsChoices = info.supportedFrameRateRanges.filter { it.lower > 0 && it.upper <= 60 }.sortedWith(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
             if (requestedFps !in fpsChoices) requestedFps = null
@@ -199,6 +211,7 @@ class NativeVideoActivity : AppCompatActivity() {
             val recorder = builder.build()
             if (!canRequestStabilization()) stabilizationRequested = false
             val captureBuilder = VideoCapture.Builder(recorder).setTargetRotation(rotation)
+                .setDynamicRange(requestedRange)
             requestedFps?.let { captureBuilder.setTargetFrameRate(it) }
             captureBuilder.setVideoStabilizationEnabled(stabilizationRequested)
             val capture = captureBuilder.build()
@@ -220,17 +233,18 @@ class NativeVideoActivity : AppCompatActivity() {
         }
     }
 
-    private data class VideoOptions(val quality: Quality?, val fps: Range<Int>?, val stabilization: Boolean)
-    private fun options() = VideoOptions(requestedQuality, requestedFps, stabilizationRequested)
+    private data class VideoOptions(val quality: Quality?, val fps: Range<Int>?, val stabilization: Boolean, val range: DynamicRange)
+    private fun options() = VideoOptions(requestedQuality, requestedFps, stabilizationRequested, requestedRange)
     private fun restoreOptions(value: VideoOptions) {
         requestedQuality = value.quality
         requestedFps = value.fps
         stabilizationRequested = value.stabilization
+        requestedRange = value.range
     }
 
     // Keep EIS within the documented conservative <=1080p / <=30 FPS envelope.
     private fun canRequestStabilization(): Boolean =
-        stabilizationSupported && requestedQuality in listOf(Quality.SD, Quality.HD, Quality.FHD) &&
+        stabilizationSupported && requestedRange == DynamicRange.SDR && requestedQuality in listOf(Quality.SD, Quality.HD, Quality.FHD) &&
             requestedFps?.upper?.let { it <= 30 } == true
 
     private fun idleSettings() = recording == null && !starting && !stopping && !binding && streaming
@@ -245,6 +259,30 @@ class NativeVideoActivity : AppCompatActivity() {
         restoreOptions(old)
         status.text = if (bindCamera()) "تعذر تطبيق الإعداد؛ تمت استعادة الإعداد السابق"
             else "تعذر تشغيل الكاميرا؛ ارجع وأعد فتحها"
+    }
+
+    private fun rangeLabel(range: DynamicRange): String = when (range) {
+        DynamicRange.HLG_10_BIT -> "HLG · 10-bit"
+        DynamicRange.HDR10_10_BIT -> "HDR10 · 10-bit"
+        else -> "SDR"
+    }
+
+    private fun chooseDynamicRange() {
+        if (!idleSettings() || supportedRanges.size < 2) return
+        val choices = supportedRanges.toList()
+        AlertDialog.Builder(this)
+            .setTitle("النطاق الديناميكي المستهدف")
+            .setSingleChoiceItems(choices.map(::rangeLabel).toTypedArray(), choices.indexOf(requestedRange)) { dialog, index ->
+                dialog.dismiss()
+                if (!idleSettings() || choices[index] == requestedRange) return@setSingleChoiceItems
+                val old = options()
+                requestedRange = choices[index]
+                // Recalculate valid quality choices on the new range and avoid combining unverified HDR/EIS.
+                requestedQuality = null
+                requestedFps = null
+                stabilizationRequested = false
+                applyOptions(old)
+            }.setNegativeButton("إلغاء", null).show()
     }
 
     private fun chooseFps() {
@@ -417,6 +455,7 @@ class NativeVideoActivity : AppCompatActivity() {
                 if (duration != null && duration > 0)
                     parts.add(String.format(Locale.US, "%.1f ثانية", duration / 1000.0))
                 if (audioPresent == "yes") parts.add("مسار صوتي موجود")
+                inspectColorTransfer(uri)?.let { parts.add(it) }
                 if (parts.isEmpty()) "تعذر قراءة خصائص الملف" else parts.joinToString(" · ")
             } catch (_: Exception) {
                 "تم الحفظ؛ تعذر قراءة خصائص الملف"
@@ -427,6 +466,28 @@ class NativeVideoActivity : AppCompatActivity() {
                 if (!isDestroyed && !isFinishing && generation == owner) savedDetails.text = summary
             }
         }.start()
+    }
+
+    // Container color-transfer metadata identifies HLG/PQ, not measured scene dynamic range.
+    private fun inspectColorTransfer(uri: Uri): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(applicationContext, uri, null)
+            for (index in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(index)
+                if (format.getString(MediaFormat.KEY_MIME)?.startsWith("video/") != true) continue
+                if (!format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) return null
+                return when (format.getInteger(MediaFormat.KEY_COLOR_TRANSFER)) {
+                    MediaFormat.COLOR_TRANSFER_HLG -> "HLG (بيانات الملف)"
+                    MediaFormat.COLOR_TRANSFER_ST2084 -> "PQ (بيانات الملف)"
+                    MediaFormat.COLOR_TRANSFER_SDR_VIDEO -> "SDR (بيانات الملف)"
+                    else -> null
+                }
+            }
+            null
+        } catch (_: Exception) { null }
+        finally { runCatching { extractor.release() } }
     }
 
     private fun togglePause() {
@@ -470,6 +531,8 @@ class NativeVideoActivity : AppCompatActivity() {
         qualityButton.isEnabled = idleSettings() && supportedQualities.isNotEmpty()
         fpsButton.text = "FPS: " + fpsLabel(requestedFps)
         fpsButton.isEnabled = idleSettings() && fpsChoices.isNotEmpty()
+        rangeButton.text = rangeLabel(requestedRange)
+        rangeButton.isEnabled = idleSettings() && supportedRanges.size > 1
         stabilizationButton.text = when {
             !canRequestStabilization() -> "التثبيت: غير متاح لهذا الإعداد"
             stabilizationRequested -> "التثبيت: مطلوب"
