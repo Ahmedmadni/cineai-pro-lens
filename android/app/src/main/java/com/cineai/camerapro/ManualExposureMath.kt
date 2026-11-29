@@ -39,8 +39,8 @@ internal object ManualExposureMath {
 
     fun shutterLabel(exposureNanos: Long): String {
         require(exposureNanos > 0L)
-        val seconds = 1_000_000_000.0 / exposureNanos
-        return if (seconds >= 1.0) String.format(java.util.Locale.US, "%.2fs", 1.0 / seconds)
-        else String.format(java.util.Locale.US, "1/%.0fs", seconds)
+        val durationSeconds = exposureNanos / 1_000_000_000.0
+        return if (durationSeconds >= 1.0) String.format(java.util.Locale.US, "%.2fs", durationSeconds)
+        else String.format(java.util.Locale.US, "1/%.0fs", 1.0 / durationSeconds)
     }
 }

@@ -133,3 +133,5 @@ CameraX waits for asynchronous initialization, checks available front/back camer
 The native CameraX photo activity queries the selected camera's advertised manual-sensor capability and ISO/exposure-time ranges. When supported, it exposes logarithmic ISO and shutter sliders and applies AE_OFF + SENSOR_SENSITIVITY + SENSOR_EXPOSURE_TIME through Camera2 interop; otherwise the controls remain disabled. Switching cameras first restores AE_ON. This is per-camera and device-dependent; it does not promise identical values on every sensor. The Android CI workflow now runs Gradle unit tests for the range mapping before assembling the APK.
 
 Manual slider defaults are positioned from the selected device's reported ranges (ISO 200 and approximately 1/60s, clamped to the sensor range) instead of always starting at the minimum value. Unsupported cameras display an explicit disabled state.
+
+Shutter labels support both sub-second fractions and multi-second exposures; values are formatted from the exposure duration itself, not its reciprocal when the exposure exceeds one second.
