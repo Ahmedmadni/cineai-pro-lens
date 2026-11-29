@@ -8,6 +8,10 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -34,6 +38,10 @@ jobs:
 
       - name: Camera regression tests
         run: bunx vitest run --config vitest.config.ts
+
+      - name: Android unit tests
+        run: bash ./gradlew testDebugUnitTest --no-daemon
+        working-directory: android
 
       - name: Build web bundle + sync Android
         run: bun run android:sync
