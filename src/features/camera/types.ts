@@ -61,4 +61,7 @@ export type DeviceCapabilities = {
   focus: { min: number; max: number; step: number } | null;
   torch: boolean;
   facingModes: string[];
+  exposureModes?: string[];
+  wbModes?: string[];
+  focusModes?: string[];
 };

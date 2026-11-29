@@ -1,3 +1,4 @@
+import { supportedValues, shutterUnits, inRange } from "../../hooks/manualConstraints";
 import { HardwareInventory } from "./HardwareInventory";
 import { Gauge, Timer as TimerIcon, Thermometer, Activity, Eye, Sparkles } from "lucide-react";
 import { FloatingPanel, PanelChip, PanelSection, PanelToggle } from "../shell/FloatingPanel";
@@ -16,27 +17,27 @@ type Props = {
 export function ProPanel(p: Props) {
   return (
     <FloatingPanel title="التحكم الاحترافي" icon={<Sparkles className="h-4 w-4" />} orientation={p.orientation} onClose={p.onClose}>
-      <PanelSection title={`ISO ${p.caps.iso ? "" : "(محاكاة)"}`}>
+      <PanelSection title={`ISO ${p.caps.iso ? "" : "(غير متاح في المحرك الحالي)"}`}>
         <div className="flex flex-wrap gap-1.5">
           <PanelChip active={p.settings.iso === null} onClick={() => { p.update("iso", null); p.onClose(); }}><Gauge className="h-3 w-3" />AUTO</PanelChip>
-          {ISO_VALUES.map((v) => (
+          {supportedValues(ISO_VALUES, p.caps.iso).map((v) => (
             <PanelChip key={v} active={p.settings.iso === v} onClick={() => { p.update("iso", v); p.onClose(); }}>{v}</PanelChip>
           ))}
         </div>
       </PanelSection>
 
-      <PanelSection title={`سرعة الشاتر ${p.caps.shutter ? "" : "(محاكاة)"}`}>
+      <PanelSection title={`سرعة الشاتر ${p.caps.shutter ? "" : "(غير متاح في المحرك الحالي)"}`}>
         <div className="flex flex-wrap gap-1.5">
           <PanelChip active={p.settings.shutter === null} onClick={() => { p.update("shutter", null); p.onClose(); }}><TimerIcon className="h-3 w-3" />AUTO</PanelChip>
-          {SHUTTER_VALUES.map((v) => (
+          {supportedValues(SHUTTER_VALUES, p.caps.shutter, shutterUnits).map((v) => (
             <PanelChip key={v} active={p.settings.shutter === v} onClick={() => { p.update("shutter", v); p.onClose(); }}>{formatShutter(v)}</PanelChip>
           ))}
         </div>
       </PanelSection>
 
-      <PanelSection title={`توازن الأبيض ${p.caps.wb ? "" : "(محاكاة)"}`}>
+      <PanelSection title={`توازن الأبيض ${p.caps.wb ? "" : "(غير متاح في المحرك الحالي)"}`}>
         <div className="flex flex-wrap gap-1.5">
-          {WB_PRESETS.map((w) => (
+          {WB_PRESETS.filter(w => w.value === null || inRange(w.value, p.caps.wb)).map((w) => (
             <PanelChip key={w.id} active={p.settings.wb === w.value} onClick={() => { p.update("wb", w.value); p.onClose(); }}>
               <Thermometer className="h-3 w-3" />{w.label}{w.value ? ` ${w.value}K` : ""}
             </PanelChip>

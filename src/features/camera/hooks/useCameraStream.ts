@@ -72,16 +72,22 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
         colorTemperature?: RangeCap;
         focusDistance?: RangeCap;
         facingMode?: string[];
+        exposureMode?: string[];
+        whiteBalanceMode?: string[];
+        focusMode?: string[];
       };
       setCaps({
         zoom: c.zoom ? { min: c.zoom.min, max: c.zoom.max, step: c.zoom.step || 0.1 } : null,
         exposure: c.exposureCompensation ?? null,
-        iso: c.iso ?? null,
-        shutter: c.exposureTime ?? null,
-        wb: c.colorTemperature ?? null,
-        focus: c.focusDistance ?? null,
+        iso: c.exposureMode?.includes("manual") ? c.iso ?? null : null,
+        shutter: c.exposureMode?.includes("manual") ? c.exposureTime ?? null : null,
+        wb: c.whiteBalanceMode?.includes("manual") ? c.colorTemperature ?? null : null,
+        focus: c.focusMode?.includes("manual") ? c.focusDistance ?? null : null,
         torch: !!c.torch,
         facingModes: c.facingMode ?? [],
+        exposureModes: c.exposureMode ?? [],
+        wbModes: c.whiteBalanceMode ?? [],
+        focusModes: c.focusMode ?? [],
       });
       setReady(true);
     } catch (e) {

@@ -40,9 +40,7 @@ export function FocusPanel(p: Props) {
       <PanelSection title="وضع التركيز">
         <div className="flex flex-wrap gap-1.5">
           <PanelChip active={p.settings.focusManual === null} onClick={() => p.update("focusManual", null)}>تركيز تلقائي</PanelChip>
-          <PanelChip active={p.settings.focusManual !== null} onClick={() => p.caps.focus && p.update("focusManual", (p.caps.focus.min + p.caps.focus.max) / 2)}>
-            تركيز يدوي
-          </PanelChip>
+          {p.caps.focus ? <PanelChip active={p.settings.focusManual !== null} onClick={() => p.caps.focus && p.update("focusManual", (p.caps.focus.min + p.caps.focus.max) / 2)}>تركيز يدوي</PanelChip> : <p className="text-xs text-white/50">التركيز اليدوي غير متاح.</p>}
         </div>
         {p.caps.focus && p.settings.focusManual !== null && (
           <div className="mt-2">

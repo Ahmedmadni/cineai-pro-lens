@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { Capture, Facing, FilterCategory, Mode } from "./types";
 import { useSettingsStore } from "./hooks/useSettingsStore";
 import { useCameraStream } from "./hooks/useCameraStream";
+import { manualConstraints } from "./hooks/manualConstraints";
 import { useCapture } from "./hooks/useCapture";
 import { useRecorder } from "./hooks/useRecorder";
 import { useAudioMeter } from "./hooks/useAudioMeter";
@@ -263,24 +264,7 @@ export function CameraScreen() {
   }, [qr.result]);
 
   useEffect(() => {
-    const adv: MediaTrackConstraintSet[] = [];
-    if (caps.zoom) adv.push({ zoom } as MediaTrackConstraintSet);
-    if (caps.exposure) adv.push({ exposureCompensation: exposure } as MediaTrackConstraintSet);
-    if (caps.torch) adv.push({ torch: flash } as MediaTrackConstraintSet);
-    if (caps.iso && settings.iso !== null)
-      adv.push({ iso: settings.iso } as MediaTrackConstraintSet);
-    if (caps.shutter && settings.shutter !== null)
-      adv.push({ exposureTime: settings.shutter * 10000 } as MediaTrackConstraintSet);
-    if (caps.wb && settings.wb !== null)
-      adv.push({
-        colorTemperature: settings.wb,
-        whiteBalanceMode: "manual",
-      } as MediaTrackConstraintSet);
-    if (caps.focus && settings.focusManual !== null)
-      adv.push({
-        focusMode: "manual",
-        focusDistance: settings.focusManual,
-      } as MediaTrackConstraintSet);
+    const adv = manualConstraints(caps, { zoom, exposure, flash, iso: settings.iso, shutter: settings.shutter, wb: settings.wb, focusManual: settings.focusManual });
     void applyConstraints(adv);
   }, [
     zoom,
@@ -985,7 +969,7 @@ export function CameraScreen() {
           onExposure={setExposure}
           flash={flash}
           onFlash={setFlash}
-          caps={{ exposure: caps.exposure }}
+          caps={{ exposure: caps.exposure, wb: caps.wb, torch: caps.torch }}
           onClose={() => setActiveTool(null)}
         />
       )}
