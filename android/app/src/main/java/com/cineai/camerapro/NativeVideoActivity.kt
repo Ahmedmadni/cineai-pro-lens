@@ -1,0 +1,323 @@
+package com.cineai.camerapro
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.Gravity
+import android.view.Surface
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import java.util.Locale
+
+/** Opt-in native video. Recorder writes directly to MediaStore without a JS blob. */
+class NativeVideoActivity : AppCompatActivity() {
+    private lateinit var preview: PreviewView
+    private lateinit var status: TextView
+    private lateinit var recordButton: Button
+    private lateinit var pauseButton: Button
+    private lateinit var micButton: Button
+    private lateinit var flipButton: Button
+    private var provider: ProcessCameraProvider? = null
+    private var video: VideoCapture<Recorder>? = null
+    private var previewUseCase: Preview? = null
+    private var recording: Recording? = null
+    private var front = false
+    private var audio = false
+    private var streaming = false
+    private var starting = false
+    private var stopping = false
+    private var paused = false
+    private var closeAfterSave = false
+    private var generation = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        front = savedInstanceState?.getBoolean("front") ?: intent.getBooleanExtra("front", false)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        status = TextView(this).apply {
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = "CameraX · فيديو أصلي"; setPadding(8, 12, 8, 12)
+        }
+        preview = PreviewView(this).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FIT_CENTER
+        }
+        root.addView(status)
+        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val settings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val close = Button(this).apply { text = "رجوع"; setOnClickListener { requestClose() } }
+        recordButton = Button(this).apply { text = "تسجيل"; setOnClickListener { if (recording != null) stopVideo() else startVideo() } }
+        pauseButton = Button(this).apply { text = "إيقاف مؤقت"; setOnClickListener { togglePause() } }
+        micButton = Button(this).apply { text = "الصوت: مغلق"; setOnClickListener { toggleAudio() } }
+        flipButton = Button(this).apply { text = "تبديل الكاميرا"; setOnClickListener { flipCamera() } }
+        for (button in listOf(close, recordButton, pauseButton)) actions.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        for (button in listOf(micButton, flipButton)) settings.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(settings)
+        root.addView(actions)
+        setContentView(root)
+        ViewCompat.requestApplyInsets(root)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { requestClose() }
+        })
+        preview.previewStreamState.observe(this) { state ->
+            streaming = state == PreviewView.StreamState.STREAMING
+            refreshButtons()
+        }
+        refreshButtons()
+        ensurePermissions()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("front", front)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun granted(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun ensurePermissions() {
+        val needed = mutableListOf(Manifest.permission.CAMERA)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        val missing = needed.filterNot(::granted)
+        if (missing.isEmpty()) initialize() else requestPermissions(missing.toTypedArray(), 200)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 200) {
+            if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) initialize()
+            else status.text = "لم تُمنح أذونات الكاميرا أو الحفظ"
+        } else if (requestCode == 201) {
+            audio = granted(Manifest.permission.RECORD_AUDIO)
+            status.text = if (audio) "الصوت مفعّل" else "لم يُمنح إذن الميكروفون؛ التسجيل الصامت متاح"
+            refreshButtons()
+        }
+    }
+
+    private fun initialize() {
+        status.text = "جارٍ تهيئة الفيديو الأصلي…"
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            if (isDestroyed || isFinishing) return@addListener
+            try {
+                provider = future.get()
+                val p = provider!!
+                val preferred = selector()
+                if (!p.hasCamera(preferred)) front = !front
+                bindCamera()
+            } catch (_: Exception) {
+                status.text = "تعذر تهيئة الفيديو الأصلي"
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun selector() = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+
+    private fun bindCamera(): Boolean {
+        val p = provider ?: return false
+        streaming = false
+        video = null
+        refreshButtons()
+        return try {
+            p.unbindAll()
+            val rotation = preview.display?.rotation ?: Surface.ROTATION_0
+            val view = Preview.Builder().setTargetRotation(rotation).build()
+            view.setSurfaceProvider(preview.surfaceProvider)
+            val recorder = Recorder.Builder().build()
+            val capture = VideoCapture.withOutput(recorder)
+            capture.targetRotation = rotation
+            p.bindToLifecycle(this, selector(), view, capture)
+            previewUseCase = view
+            video = capture
+            status.text = "جاهز للتسجيل عند بدء المعاينة"
+            refreshButtons()
+            true
+        } catch (_: Exception) {
+            previewUseCase = null
+            status.text = "تعذر تشغيل الكاميرا للفيديو"
+            refreshButtons()
+            false
+        }
+    }
+
+    private fun flipCamera() {
+        if (recording != null || starting || stopping) return
+        val p = provider ?: return
+        val previous = front
+        front = !front
+        if (!runCatching { p.hasCamera(selector()) }.getOrDefault(false) || !bindCamera()) {
+            front = previous
+            bindCamera()
+            status.text = "الكاميرا الأخرى غير متاحة"
+        }
+    }
+
+    private fun toggleAudio() {
+        if (recording != null || starting || stopping) return
+        if (audio) { audio = false; refreshButtons(); return }
+        if (granted(Manifest.permission.RECORD_AUDIO)) {
+            audio = true
+            refreshButtons()
+        } else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 201)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startVideo() {
+        if (starting || stopping || recording != null || !streaming || isFinishing) return
+        val capture = video ?: return
+        if (audio && !granted(Manifest.permission.RECORD_AUDIO)) {
+            audio = false
+            status.text = "أُلغي إذن الصوت؛ أعد اختيار التسجيل"
+            refreshButtons()
+            return
+        }
+        starting = true
+        val owner = ++generation
+        paused = false
+        refreshButtons()
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "cineai-video-${System.currentTimeMillis()}.mp4")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CineAI Camera Pro")
+        }
+        try {
+            capture.targetRotation = preview.display?.rotation ?: Surface.ROTATION_0
+            val output = MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+                .setContentValues(values).build()
+            var pending = capture.output.prepareRecording(this, output)
+            if (audio) pending = pending.withAudioEnabled()
+            status.text = "جارٍ بدء التسجيل…"
+            recording = pending.start(ContextCompat.getMainExecutor(this)) { event -> onVideoEvent(owner, event) }
+        } catch (_: Exception) {
+            starting = false
+            recording = null
+            status.text = "تعذر بدء التسجيل"
+            refreshButtons()
+        }
+    }
+
+    private fun onVideoEvent(owner: Int, event: VideoRecordEvent) {
+        if (owner != generation) return
+        if (event is VideoRecordEvent.Finalize) {
+            val uri = event.outputResults.outputUri
+            val usable = !event.hasError() && uri != android.net.Uri.EMPTY && event.recordingStats.numBytesRecorded > 0
+            // Do not advertise failed or empty output as saved. Preserve nonempty failed clips for manual recovery.
+            if (!usable && uri != android.net.Uri.EMPTY && event.recordingStats.numBytesRecorded == 0L)
+                runCatching { contentResolver.delete(uri, null, null) }
+            recording = null
+            starting = false
+            stopping = false
+            paused = false
+            if (isDestroyed || isFinishing) return
+            status.text = if (usable) "تم حفظ الفيديو في معرض الهاتف"
+                else "لم يكتمل التسجيل (رمز ${event.error})؛ قد يوجد ملف غير مكتمل في المعرض"
+            refreshButtons()
+            if (closeAfterSave) finish()
+            return
+        }
+        if (isDestroyed || isFinishing) return
+        when (event) {
+            is VideoRecordEvent.Start -> { starting = false; status.text = "جارٍ التسجيل" }
+            is VideoRecordEvent.Pause -> paused = true
+            is VideoRecordEvent.Resume -> paused = false
+            is VideoRecordEvent.Status -> {
+                if (!stopping) {
+                    val seconds = event.recordingStats.recordedDurationNanos / 1_000_000_000L
+                    status.text = String.format(Locale.US, "%s · %02d:%02d · %.1f MB", if (paused) "متوقف مؤقتًا" else "REC", seconds / 60, seconds % 60, event.recordingStats.numBytesRecorded / 1_000_000.0)
+                }
+            }
+            else -> Unit
+        }
+        refreshButtons()
+    }
+
+    private fun togglePause() {
+        val active = recording ?: return
+        if (starting || stopping) return
+        try { if (paused) active.resume() else active.pause() }
+        catch (_: Exception) { status.text = "تعذر تغيير حالة التسجيل" }
+    }
+
+    private fun stopVideo() {
+        val active = recording ?: return
+        if (stopping) return
+        stopping = true
+        status.text = "جارٍ إنهاء الملف…"
+        refreshButtons()
+        try { active.stop() } catch (_: Exception) {
+            runCatching { active.close() }
+            status.text = "تعذر إنهاء التسجيل؛ لا تغلق التطبيق حتى يحاول المحرك إنهاء الملف"
+        }
+    }
+
+    private fun requestClose() {
+        if (recording != null) {
+            closeAfterSave = true
+            stopVideo()
+        } else if (!starting) finish()
+    }
+
+    private fun refreshButtons() {
+        val active = recording != null
+        recordButton.text = if (active) "إنهاء" else "تسجيل"
+        recordButton.isEnabled = !stopping && (active || (!starting && streaming && video != null))
+        pauseButton.text = if (paused) "استئناف" else "إيقاف مؤقت"
+        pauseButton.isEnabled = active && !starting && !stopping
+        micButton.text = if (audio) "الصوت: مفعّل" else "الصوت: مغلق"
+        micButton.isEnabled = !active && !starting && !stopping
+        flipButton.isEnabled = !active && !starting && !stopping && streaming && video != null
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val rotation = preview.display?.rotation ?: Surface.ROTATION_0
+        previewUseCase?.targetRotation = rotation
+        // Keep the file orientation fixed once recording starts.
+        if (recording == null) video?.targetRotation = rotation
+    }
+
+    override fun onStop() {
+        stopVideo()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        recording?.let { runCatching { it.close() } }
+        provider?.unbindAll()
+        super.onDestroy()
+    }
+}

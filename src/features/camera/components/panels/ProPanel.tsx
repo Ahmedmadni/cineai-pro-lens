@@ -13,6 +13,7 @@ type Props = {
   caps: DeviceCapabilities;
   onClose: () => void;
   onNativePhoto?: () => void;
+  onNativeVideo?: () => void;
 };
 
 export function ProPanel(p: Props) {
@@ -49,7 +50,13 @@ export function ProPanel(p: Props) {
       {p.onNativePhoto && (
         <PanelSection title="CameraX · محرك أصلي تجريبي">
           <button type="button" onClick={p.onNativePhoto} className="w-full rounded-xl bg-primary p-3 text-sm font-bold text-primary-foreground">فتح التصوير الأصلي</button>
-          <p className="mt-2 text-xs text-white/60">صور JPEG في معرض الهاتف؛ الفلاتر والفيديو ما زالا في المحرك السابق.</p>
+          <p className="mt-2 text-xs text-white/60">صور JPEG في معرض الهاتف، دون فلاتر WebView.</p>
+        </PanelSection>
+      )}
+      {p.onNativeVideo && (
+        <PanelSection title="CameraX · فيديو أصلي تجريبي">
+          <button type="button" onClick={p.onNativeVideo} className="w-full rounded-xl border border-white/20 p-3 text-sm font-bold">فتح تسجيل الفيديو الأصلي</button>
+          <p className="mt-2 text-xs text-white/60">حفظ مباشر MP4 في معرض الهاتف مع صوت اختياري، دون الفلاتر السينمائية.</p>
         </PanelSection>
       )}
       <HardwareInventory />

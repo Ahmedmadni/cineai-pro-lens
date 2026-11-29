@@ -394,14 +394,14 @@ export function CameraScreen() {
 
   const nativeOpening = useRef(false);
   const [nativePhotoError, setNativePhotoError] = useState<string | null>(null);
-  const launchNativePhoto = async () => {
+  const launchNativePhoto = async (video = false) => {
     if (nativeOpening.current || recording || busy || isVideo) return;
     nativeOpening.current = true;
     setNativePhotoError(null);
     setActiveTool(null);
     try {
       await suspendPreview();
-      await openNativePhoto(facing === "user");
+      await openNativePhoto(facing === "user", video);
     } catch (e) {
       setNativePhotoError(e instanceof Error ? e.message : "تعذر فتح التصوير الأصلي");
     } finally {
@@ -1078,6 +1078,7 @@ export function CameraScreen() {
       {activeTool === "pro" && (
         <ProPanel
           onNativePhoto={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto() : undefined}
+          onNativeVideo={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto(true) : undefined}
           orientation={orientation}
           settings={settings}
           update={update}

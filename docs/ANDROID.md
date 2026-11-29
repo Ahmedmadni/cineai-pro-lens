@@ -133,3 +133,7 @@ The CameraX photo activity can display the active camera's reported ID, facing, 
 ### Selectable camera IDs
 
 The native picker lists only camera IDs returned by CameraManager and accepted by CameraX hasCamera with an ID filter. Physical IDs belonging to a logical camera remain diagnostics only. The user can select an independently exposed device; no specific physical lens or optical zoom is guaranteed. Controls are locked during switches and there is an attempted rollback if preview does not become ready. The control panel scrolls to preserve preview space in landscape. Android unit tests now run after Capacitor sync in the same Gradle invocation as assembleDebug.
+
+### Experimental native video path
+
+From the Pro panel in photo mode, open the independent CameraX video activity (the WebView stream is suspended first). It uses VideoCapture<Recorder> and MediaStoreOutputOptions for direct MP4 output; audio is opt-in with its own permission, and pause/resume/stop are supported. Camera switching is locked during recording; backgrounding stops it and normal close waits for finalization. Failed nonempty clips are not silently deleted. Video quality uses the Recorder default; no 4K, native filters, physical lens selection or manual sensor video controls are claimed. Device testing for rotation, audio denial, storage, and interruption remains required.
