@@ -25,6 +25,7 @@ import { getMode } from "./constants/modes";
 import { TIMER_OPTIONS } from "./constants/specs";
 import { getParamsFor } from "./engine/filters/presets";
 import { useFilterEngine } from "./engine/filters/useFilterEngine";
+import { gradeStill } from "./engine/filters/gradeStill";
 import { useCameraGestures } from "./hooks/useCameraGestures";
 import { useComputationalCapture, type ComputationalMode } from "./hooks/useComputationalCapture";
 import { useHaptics } from "./hooks/useHaptics";
@@ -238,6 +239,11 @@ export function CameraScreen() {
     filterName: [filterDef.name, activeLut?.name].filter(Boolean).join(" + "),
     mirror: settings.mirror, facing, mode: settings.mode, onCapture,
     gpuCapture: settings.useFilterEngine || activeLut ? filterEngine.capture : undefined,
+    gradeStill: settings.useFilterEngine || activeLut ? source => gradeStill(source, {
+      params: filterParams, mirror: false, split: { enabled: false, fraction: 0.5 },
+      lut: { enabled: !!activeLut, lut: activeLut, intensity: settings.lutIntensity, blend: settings.lutBlend },
+      colorSpace: settings.colorSpace,
+    }) : undefined,
     onError: setCaptureError,
   });
 
@@ -319,8 +325,8 @@ export function CameraScreen() {
     }
     const runCapture = async () => {
       setCaptureError(null);
-      if (activeLut && ["hdr", "longexposure", "night"].includes(settings.mode)) {
-        setCaptureError("هذا الوضع لا يدعم تطبيق LUT بعد؛ اختر التصوير العادي أو أوقف LUT");
+      if (activeLut && !settings.useFilterEngine) {
+        setCaptureError("فعّل محرك الرسوميات لتطبيق LUT");
         return;
       }
       setFlashOverlay(true);

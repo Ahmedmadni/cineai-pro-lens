@@ -311,18 +311,30 @@ export class WebGLFilterRenderer {
   }
 
   render(video: HTMLVideoElement, inputs: RenderInputs) {
+    if (video.readyState < 2) {
+      this.frameValid = false;
+      throw new Error("GPU frame unavailable");
+    }
+    this.renderSource(video, video.videoWidth, video.videoHeight, inputs);
+  }
+
+  renderStill(source: HTMLCanvasElement, inputs: RenderInputs) {
+    this.renderSource(source, source.width, source.height, inputs);
+  }
+
+  private renderSource(source: HTMLVideoElement | HTMLCanvasElement, width: number, height: number, inputs: RenderInputs) {
     const gl = this.gl;
     this.frameValid = false;
-    if (!gl || !this.program || gl.isContextLost() || video.readyState < 2 || !video.videoWidth || !video.videoHeight)
+    if (!gl || !this.program || gl.isContextLost() || width <= 0 || height <= 0)
       throw new Error("GPU frame unavailable");
-    if (video.videoWidth > this.maxTextureSize || video.videoHeight > this.maxTextureSize)
+    if (width > this.maxTextureSize || height > this.maxTextureSize)
       throw new Error("Frame exceeds GPU texture limit");
     const t0 = performance.now();
-    this.resize(video.videoWidth, video.videoHeight);
+    this.resize(width, height);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
     const lutActive = !!(inputs.lut?.enabled && inputs.lut.lut);
     if (lutActive && inputs.lut!.lut) this.uploadLut(inputs.lut!.lut!);
