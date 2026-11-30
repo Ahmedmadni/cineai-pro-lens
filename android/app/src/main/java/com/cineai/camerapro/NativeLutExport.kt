@@ -23,7 +23,11 @@ internal object NativeLutExport {
             val w = info.size.width
             val h = info.size.height
             val scale = sqrt(8_000_000.0 / (w.toDouble() * h)).coerceAtMost(1.0)
-            if (scale < 1.0) decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+            if (scale < 1.0) {
+                val targetW = (w * scale).toInt().coerceIn(1, 8_000_000)
+                val targetH = (h * scale).toInt().coerceIn(1, 8_000_000 / targetW)
+                decoder.setTargetSize(targetW, targetH)
+            }
         }
         try {
             val row = IntArray(bitmap.width)
@@ -39,13 +43,14 @@ internal object NativeLutExport {
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("LUT_INSERT")
+            var published = false
             try {
                 val out = resolver.openOutputStream(uri, "w") ?: error("LUT_OPEN")
                 out.use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
                 check(resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) == 1)
-            } catch (e: Exception) {
-                runCatching { resolver.delete(uri, null, null) }
-                throw e
+                published = true
+            } finally {
+                if (!published) runCatching { resolver.delete(uri, null, null) }
             }
         } finally { bitmap.recycle() }
     }

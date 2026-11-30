@@ -7,17 +7,9 @@ import type { Lut } from "./types";
 import { BUILTIN_LUTS } from "./presets";
 import { parseCube } from "./parseCube";
 import { parse3dl } from "./parse3dl";
+import { decodePersistedLuts, type PersistedLut } from "./persistedLut";
 
 const STORAGE_KEY = "cineai:luts:v1";
-
-type PersistedLut = {
-  id: string;
-  name: string;
-  format: "cube" | "3dl";
-  category?: string;
-  source: string;                 // original text
-  createdAt: number;
-};
 
 export class LutStore {
   private luts = new Map<string, Lut>();
@@ -28,7 +20,7 @@ export class LutStore {
     return () => { this.listeners.delete(listener); };
   }
 
-  private notify() { for (const listener of this.listeners) listener(); }
+  private notify() { for (const listener of this.listeners) { try { listener(); } catch { /* A UI listener must not turn a committed write into a reported failure. */ } } }
 
   constructor() {
     for (const l of BUILTIN_LUTS) this.luts.set(l.id, l);
@@ -51,14 +43,15 @@ export class LutStore {
   remove(id: string) {
     const l = this.luts.get(id);
     if (!l || l.builtIn) return;
-    const raw = this.readPersisted().filter((p) => p.id !== id);
+    const raw = this.readPersisted(true).filter((p) => p.id !== id);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(raw));
     this.luts.delete(id);
     this.notify();
   }
 
   private persist(lut: Lut, source: string) {
-    const arr = this.readPersisted();
+    const arr = this.readPersisted(true);
+    if (arr.some(p => p.id === lut.id) || this.luts.has(lut.id)) throw new Error("معرف LUT مكرر");
     arr.push({
       id: lut.id, name: lut.name, format: lut.format,
       category: lut.category, source, createdAt: lut.createdAt,
@@ -67,12 +60,13 @@ export class LutStore {
     catch { throw new Error("تعذر حفظ LUT محليًا؛ تحقق من مساحة التخزين"); }
   }
 
-  private readPersisted(): PersistedLut[] {
-    if (typeof localStorage === "undefined") return [];
+  private readPersisted(strict = false): PersistedLut[] {
     try {
-      const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
-      return Array.isArray(raw) ? raw.filter(p => p && typeof p.id === "string" && typeof p.name === "string" && typeof p.source === "string" && (p.format === "cube" || p.format === "3dl")) : [];
-    } catch { return []; }
+      return decodePersistedLuts(localStorage.getItem(STORAGE_KEY), strict);
+    } catch {
+      if (strict) throw new Error("تعذر قراءة مكتبة LUT بأمان؛ لم تُعدّل البيانات القديمة");
+      return [];
+    }
   }
 
   private hydrate() {
