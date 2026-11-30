@@ -9,6 +9,7 @@ describe("truthful file export", () => {
   it("rejects unknown formats", () => {
     expect(() => exportFile("application/octet-stream",false)).toThrow();
     expect(() => exportFile("video/mp4",true)).toThrow();
+    for (const key of ["constructor","__proto__","toString"]) expect(() => exportFile(key,true)).toThrow();
   });
   it("sanitizes export paths", () => {
     expect(safeExportName("../a/b")).toBe("_a_b");

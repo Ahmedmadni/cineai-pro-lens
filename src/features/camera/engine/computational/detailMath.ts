@@ -13,5 +13,5 @@ export function detailDelta(center: number, neighborMean: number, amount: number
   const contrast = center - neighborMean;
   const strength = Math.max(0, Math.min(1, amount));
   const delta = Math.sign(contrast) * Math.min(12, Math.max(0, Math.abs(contrast) - 2) * strength);
-  return Math.max(min - 4 - center, Math.min(max + 4 - center, delta));
+  return Math.max(min - 4 - center, Math.min(max + 4 - center, delta)) || 0;
 }

@@ -3,7 +3,7 @@ const images: Record<string,string> = { "image/jpeg":"jpg", "image/png":"png", "
 export function exportFile(type: string, photo: boolean) {
   const mime = type.split(";")[0].trim().toLowerCase();
   if (photo) {
-    if (!images[mime]) throw new Error("صيغة الصورة غير معروفة");
+    if (!Object.hasOwn(images, mime)) throw new Error("صيغة الصورة غير معروفة");
     return { extension: images[mime], mime };
   }
   const result = videoFormat(mime);
