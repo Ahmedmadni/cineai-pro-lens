@@ -181,3 +181,7 @@ Reviewed public CameraX APIs: HDR capability checks use VideoCapabilities.getSup
 ### LUT import validation
 
 CUBE imports require an exact RGB grid, finite numbers, a single size declaration and edge 2–65. This renderer supports only the normalized input domain; non-default domains are explicitly rejected instead of incorrectly normalizing output values. The 1D subset expands a bounded grid. 3DL retains its prior bit-depth inference and now validates range/grid bounds. Files larger than 24 MiB are rejected before reading; localStorage failures are surfaced rather than silently accepting an unsaved LUT. Native JPEG LUT still has a separate 33-edge limit. Five Vitest cases were added; full CI remains blocked. The last APK check 46352495649 ended after two seconds, recorded no steps/logs, and its annotation endpoint was not accessible through the connector. Root cause remains unverified.
+
+### LUT library feedback and true color samples
+
+The LUT store notifies every mounted consumer after successful import/delete. Import batches continue after individual failures and report actual successes and errors; file selection resets so a failed file can be retried. Deleting the selected LUT clears selection only after durable deletion. Tile swatches are eight actual RGB8 trilinear samples at full strength, not arbitrary hash-based hue gradients; they are not photographic or live previews. Three sampling tests added. Android build remains blocked (run 46353131295 ended without recorded steps or logs).

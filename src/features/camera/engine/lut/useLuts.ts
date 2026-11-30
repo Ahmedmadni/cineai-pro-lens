@@ -21,7 +21,11 @@ export function useLuts() {
 
   const remove = useCallback((id: string) => { store.remove(id); refresh(); }, [store, refresh]);
 
-  useEffect(refresh, [refresh]);
+  useEffect(() => {
+    const unsubscribe = store.subscribe(refresh);
+    refresh();
+    return unsubscribe;
+  }, [store, refresh]);
 
   return { luts, importFile, remove, refresh, get: (id: string | null) => store.get(id) };
 }

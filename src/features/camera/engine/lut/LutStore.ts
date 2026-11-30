@@ -21,6 +21,14 @@ type PersistedLut = {
 
 export class LutStore {
   private luts = new Map<string, Lut>();
+  private listeners = new Set<() => void>();
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private notify() { for (const listener of this.listeners) listener(); }
 
   constructor() {
     for (const l of BUILTIN_LUTS) this.luts.set(l.id, l);
@@ -36,6 +44,7 @@ export class LutStore {
     // Persist first: never present an import as durable if local storage rejected it.
     this.persist(lut, text);
     this.luts.set(lut.id, lut);
+    this.notify();
     return lut;
   }
 
@@ -45,6 +54,7 @@ export class LutStore {
     const raw = this.readPersisted().filter((p) => p.id !== id);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(raw));
     this.luts.delete(id);
+    this.notify();
   }
 
   private persist(lut: Lut, source: string) {
@@ -69,6 +79,7 @@ export class LutStore {
     for (const p of this.readPersisted()) {
       try {
         const lut = p.format === "cube" ? parseCube(p.source, p.name) : parse3dl(p.source, p.name);
+        if (this.luts.has(p.id)) continue;
         lut.id = p.id; lut.category = p.category; lut.createdAt = p.createdAt;
         this.luts.set(lut.id, lut);
       } catch { /* skip corrupt */ }
