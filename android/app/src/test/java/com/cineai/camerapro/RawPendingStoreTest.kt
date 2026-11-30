@@ -1,5 +1,8 @@
 package com.cineai.camerapro
 
+import java.io.ByteArrayInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -7,53 +10,60 @@ import org.junit.rules.TemporaryFolder
 
 class RawPendingStoreTest {
     @get:Rule val folder = TemporaryFolder()
-    @Test fun unfinishedCaptureNeverAppearsInRecovery() {
+    private fun tiff(order: ByteOrder = ByteOrder.LITTLE_ENDIAN) = ByteBuffer.allocate(26).order(order).apply {
+        putShort(if (order == ByteOrder.LITTLE_ENDIAN) 0x4949.toShort() else 0x4d4d.toShort())
+        putShort(42); putInt(8); putShort(1); putShort(256); putShort(4); putInt(1); putInt(10); putInt(0)
+    }.array()
+    @Test fun callbackConfirmedContainerIsPromoted() {
         val store = RawPendingStore(folder.root)
-        val capture = store.newCapture()
-        capture.writeBytes(byteArrayOf(1,2,3))
+        for (order in listOf(ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN)) {
+            val capture = store.newCapture()
+            capture.writeBytes(tiff(order))
+            assertFalse(store.isCompleted(capture))
+            val ready = store.markComplete(capture)
+            assertTrue(store.isCompleted(ready))
+            assertTrue(ready.name.endsWith(".ready.dng"))
+            assertFalse(store.exportName(ready).contains(".ready."))
+        }
+    }
+    @Test fun malformedAndTruncatedFilesRemainStaged() {
+        val store = RawPendingStore(folder.root)
+        for (bytes in listOf(byteArrayOf(1,2,3),tiff().copyOf(14))) {
+            val file = store.newCapture()
+            file.writeBytes(bytes)
+            assertTrue(runCatching { store.markComplete(file) }.isFailure)
+            assertTrue(file.exists())
+        }
         assertTrue(store.completed().isEmpty())
-        val complete = store.markComplete(capture)
-        assertEquals(listOf(complete), RawPendingStore(folder.root).completed())
-        assertFalse(capture.exists())
-        assertEquals(3L, complete.length())
     }
-    @Test fun emptyAndOutsideFilesCannotBePromoted() {
-        val store = RawPendingStore(folder.newFolder())
-        val capture = store.newCapture()
-        capture.createNewFile()
-        assertTrue(runCatching { store.markComplete(capture) }.isFailure)
-        val outside = folder.newFile("outside.capture.dng")
-        outside.writeText("data")
-        assertTrue(runCatching { store.markComplete(outside) }.isFailure)
+    @Test fun legacyFilesAreNeverAutomaticallyPublishedOrRemoved() {
+        val store = RawPendingStore(folder.root)
+        val file = java.io.File(folder.root,"cineai-12345678-1234-1234-1234-123456789abc.dng")
+        file.writeBytes(tiff())
+        assertFalse(store.isCompleted(file))
+        assertFalse(store.removeCompleted(file))
+        assertTrue(file.exists())
     }
-    @Test fun pairSharesNameAndCanCompleteInEitherOrder() {
+    @Test fun pairRequiresJpegBoundariesAndRecoversIndependently() {
         val store = RawPendingStore(folder.root)
         val pair = store.newPair(true)
         val jpeg = requireNotNull(pair.jpeg)
-        assertEquals(pair.raw.name.substringBefore(".capture."), jpeg.name.substringBefore(".capture."))
-        pair.raw.writeText("raw")
-        jpeg.writeText("jpeg")
-        val completedJpeg = store.markComplete(jpeg)
-        assertEquals(listOf(completedJpeg), store.completed())
-        val completedRaw = store.markComplete(pair.raw)
-        assertEquals(setOf(completedJpeg, completedRaw), store.completed().toSet())
+        jpeg.writeBytes(byteArrayOf(-1,-40,0))
+        assertTrue(runCatching { store.markComplete(jpeg) }.isFailure)
+        jpeg.writeBytes(byteArrayOf(-1,-40,0,-1,-39))
+        val ready = store.markComplete(jpeg)
+        assertEquals(listOf(ready),store.completed())
+        assertFalse(store.isCompleted(pair.raw))
     }
-    @Test fun incompletePartnerDoesNotPreventRecovery() {
-        val store = RawPendingStore(folder.root)
-        val pair = store.newPair(true)
-        pair.raw.writeText("raw")
-        val complete = store.markComplete(pair.raw)
-        assertEquals(listOf(complete), store.completed())
-        assertFalse(store.isCompleted(requireNotNull(pair.jpeg)))
-    }
-    @Test fun cleanupOnlyRemovesCompletedOwnedFiles() {
-        val store = RawPendingStore(folder.root)
-        val capture = store.newCapture()
-        capture.writeText("data")
-        store.removeCompleted(capture)
-        assertTrue(capture.exists())
-        val complete = store.markComplete(capture)
-        store.removeCompleted(complete)
-        assertTrue(store.completed().isEmpty())
+    @Test fun sameLengthDoesNotProveIdentity() {
+        val file = folder.newFile()
+        val bytes = ByteArray(150001) { (it % 251).toByte() }
+        file.writeBytes(bytes)
+        assertTrue(sameRawBytes(file,ByteArrayInputStream(bytes)))
+        val modified = bytes.clone()
+        modified[70000] = 0
+        assertFalse(sameRawBytes(file,ByteArrayInputStream(modified)))
+        assertFalse(sameRawBytes(file,ByteArrayInputStream(bytes.copyOf(100))))
+        assertFalse(sameRawBytes(file,ByteArrayInputStream(bytes+byteArrayOf(1))))
     }
 }
