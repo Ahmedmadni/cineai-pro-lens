@@ -17,16 +17,21 @@ export function useAudioEngine(stream: MediaStream | null, enabled: boolean, opt
   const [latencyMs, setLatencyMs] = useState(0);
 
   useEffect(() => {
-    if (!enabled || !stream) { engineRef.current?.detach(); engineRef.current = null; return; }
+    if (!enabled || !stream || !stream.getAudioTracks().some(t => t.readyState === "live")) {
+      engineRef.current?.detach(); engineRef.current = null;
+      setMeter({ rms: 0, peak: 0, peakHold: 0, clip: false, channels: 0 });
+      setMic({ label: "لا يوجد", kind: "unknown", deviceId: null, sampleRate: null, channels: 0 });
+      setLatencyMs(0);
+      return;
+    }
     const eng = new AudioEngine({ ...DEFAULT_OPTS, ...opts });
-    eng.attach(stream);
+    try { eng.attach(stream, true); } catch { eng.detach(); }
     engineRef.current = eng;
     setLatencyMs(eng.latencyMs());
-    void detectMic(stream).then(setMic);
-    let raf = 0;
-    const tick = () => { setMeter(eng.meter()); raf = requestAnimationFrame(tick); };
-    raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); eng.detach(); engineRef.current = null; };
+    let alive = true;
+    void detectMic(stream).then(value => { if (alive) setMic(value); }).catch(() => {});
+    const timer = setInterval(() => { if (alive && !document.hidden) setMeter(eng.meter()); }, 100);
+    return () => { alive = false; clearInterval(timer); eng.detach(); engineRef.current = null; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stream, enabled]);
 

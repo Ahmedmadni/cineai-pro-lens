@@ -10,7 +10,6 @@ import { useCapture } from "./hooks/useCapture";
 import { createFilteredStream } from "./engine/video/filteredStream";
 import { videoFormat } from "./engine/video/videoFormat";
 import { useRecorder } from "./hooks/useRecorder";
-import { useAudioMeter } from "./hooks/useAudioMeter";
 import { useHistogram } from "./hooks/useHistogram";
 import { useOrientation } from "./hooks/useOrientation";
 import { useQrScanner } from "./hooks/useQrScanner";
@@ -187,11 +186,12 @@ export function CameraScreen() {
     onCapture,
   });
 
-  const audioLevel = useAudioMeter(streamRef.current, settings.audioMonitor && isVideo);
+
 
   // Milestone 4 — Video pipeline, pro audio engine, wake lock, media session.
   const videoPipeline = useVideoPipeline();
   const audioEngine = useAudioEngine(streamRef.current, isVideo && settings.micOn && ready);
+  const audioLevel = settings.audioMonitor ? audioEngine.meter.rms : 0;
   useWakeLock(recording);
   useMediaSession({
     recording,

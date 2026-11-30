@@ -88,8 +88,8 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     let prepared: RecordingSource;
     try {
       prepared = argsRef.current.createSource?.(original, () => {
-        const rec = recorderRef.current;
-        if (rec && rec.state !== "inactive") {
+        const rec = owner;
+        if (rec && recorderRef.current === rec && rec.state !== "inactive") {
           try { rec.stop(); clearTimer(); } catch { discardRef.current?.(); reset(rec); }
         }
       }) ?? { stream: original, filter: "بدون فلتر", dispose() {} };
@@ -99,7 +99,22 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
       return;
     }
     const stream = prepared.stream;
-    const hasAudio = stream.getAudioTracks().some(track => track.readyState === "live");
+    const watchedTracks = stream.getTracks().filter(track => track.readyState === "live");
+    const hasAudio = watchedTracks.some(track => track.kind === "audio");
+    const stopOnTrackLoss = () => {
+      const rec = owner;
+      if (!rec || recorderRef.current !== rec || rec.state === "inactive") return;
+      if (mounted.current) setRecordingError("انقطع مصدر الصوت أو الصورة؛ جارٍ إنهاء التسجيل لحفظ الجزء المكتمل");
+      try { rec.stop(); clearTimer(); } catch { discardRef.current?.(); reset(rec); }
+    };
+    const originalDispose = prepared.dispose.bind(prepared);
+    let disposed = false;
+    prepared.dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      watchedTracks.forEach(track => track.removeEventListener("ended", stopOnTrackLoss));
+      originalDispose();
+    };
     const formats = recorderFormats(hasAudio).filter(m => MediaRecorder.isTypeSupported(m));
     const budget = recordingBudget((navigator as Navigator & { deviceMemory?: number }).deviceMemory);
     const session = new RecordingSession({ mode: argsRef.current.mode, createdAt: Date.now(), filter: prepared.filter }, budget);
@@ -180,16 +195,19 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
             setRecordingError("تعذر عرض التسجيل");
           }
         };
+        const observed = sourceMetrics(stream.getVideoTracks()[0]?.getSettings() ?? {}, active.videoBitsPerSecond, hasAudio);
         active.start(1000);
         clock.current = new ActiveRecordingClock();
-        setMetrics(sourceMetrics(stream.getVideoTracks()[0]?.getSettings() ?? {}, active.videoBitsPerSecond, hasAudio));
+        setMetrics(observed);
         recorderRef.current = active;
         owner = active;
         discardRef.current = discard;
         sourceRef.current = prepared;
+        watchedTracks.forEach(track => track.addEventListener("ended", stopOnTrackLoss));
         setRecordingMime(active.mimeType || mimeType);
         setRecording(true); setPaused(false); setElapsed(0);
         runTimer();
+        if (watchedTracks.some(track => track.readyState !== "live")) stopOnTrackLoss();
         return;
       } catch {
         if (rec) { rec.ondataavailable = null; rec.onerror = null; rec.onstop = null; }
