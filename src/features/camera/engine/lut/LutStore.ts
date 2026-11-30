@@ -33,17 +33,18 @@ export class LutStore {
   import(text: string, name: string, format: "cube" | "3dl", category?: string): Lut {
     const lut = format === "cube" ? parseCube(text, name) : parse3dl(text, name);
     if (category) lut.category = category;
-    this.luts.set(lut.id, lut);
+    // Persist first: never present an import as durable if local storage rejected it.
     this.persist(lut, text);
+    this.luts.set(lut.id, lut);
     return lut;
   }
 
   remove(id: string) {
     const l = this.luts.get(id);
     if (!l || l.builtIn) return;
-    this.luts.delete(id);
     const raw = this.readPersisted().filter((p) => p.id !== id);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(raw));
+    this.luts.delete(id);
   }
 
   private persist(lut: Lut, source: string) {
@@ -52,12 +53,16 @@ export class LutStore {
       id: lut.id, name: lut.name, format: lut.format,
       category: lut.category, source, createdAt: lut.createdAt,
     });
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(arr)); } catch { /* quota */ }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(arr)); }
+    catch { throw new Error("تعذر حفظ LUT محليًا؛ تحقق من مساحة التخزين"); }
   }
 
   private readPersisted(): PersistedLut[] {
     if (typeof localStorage === "undefined") return [];
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]"); } catch { return []; }
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
+      return Array.isArray(raw) ? raw.filter(p => p && typeof p.id === "string" && typeof p.name === "string" && typeof p.source === "string" && (p.format === "cube" || p.format === "3dl")) : [];
+    } catch { return []; }
   }
 
   private hydrate() {
