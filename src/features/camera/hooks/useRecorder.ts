@@ -1,3 +1,4 @@
+import { prepareRecordingAudio, normalizeAudioMode, type RecordingAudioMode } from "../engine/video/audio/recordingAudio";
 import { ActiveRecordingClock, sourceMetrics, type SourceMetrics } from "../engine/video/recordingMetrics";
 import { writeRecovery, holdRecovery, releaseRecovery } from "../engine/video/recoveryJournal";
 import { captureRepository } from "../engine/gallery/captureRepository";
@@ -11,6 +12,7 @@ import { RecordingSession, recorderFormats, recordingBudget } from "./recordingS
 type Args = {
   streamRef: React.RefObject<MediaStream | null>;
   bitrate: number;
+  audioMode?: RecordingAudioMode;
   filterName: string;
   mode: Mode;
   speed?: number;
@@ -18,7 +20,7 @@ type Args = {
   onCapture: (c: Capture) => void;
 };
 
-export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource }: Args) {
+export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource, audioMode = "raw" }: Args) {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const sourceRef = useRef<RecordingSource | null>(null);
   const discardRef = useRef<(() => void) | null>(null);
@@ -33,8 +35,8 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
   const [metrics, setMetrics] = useState<SourceMetrics | null>(null);
   const clock = useRef(new ActiveRecordingClock());
   const [recordingError, setRecordingError] = useState<string | null>(null);
-  const argsRef = useRef({ mode, onCapture, createSource });
-  argsRef.current = { mode, onCapture, createSource };
+  const argsRef = useRef({ mode, onCapture, createSource, audioMode });
+  argsRef.current = { mode, onCapture, createSource, audioMode };
 
   const clearTimer = useCallback(() => {
     clock.current.pause(performance.now());
@@ -71,6 +73,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     }
     starting.current = true;
     const request = ++generation.current;
+    const requestedAudio = normalizeAudioMode(argsRef.current.audioMode);
     // Open before recording, so unsupported OPFS can safely fall back to RAM.
     let owner: MediaRecorder | null = null;
     const disk = await openDiskRecording(() => {
@@ -79,13 +82,14 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
       try { if (owner.state !== "inactive") owner.stop(); clearTimer(); }
       catch { discardRef.current?.(); reset(owner); }
     }).catch(() => null);
-    starting.current = false;
     if (!mounted.current || request !== generation.current || streamRef.current !== original ||
         document.hidden || !original.getVideoTracks().some(t => t.readyState === "live")) {
+      starting.current = false;
       await disk?.discard();
       return;
     }
     let prepared: RecordingSource;
+    let audio: Awaited<ReturnType<typeof prepareRecordingAudio>> | undefined;
     try {
       prepared = argsRef.current.createSource?.(original, () => {
         const rec = owner;
@@ -94,12 +98,24 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
         }
       }) ?? { stream: original, filter: "بدون فلتر", dispose() {} };
     } catch (error) {
+      starting.current = false;
       void disk?.discard();
-      setRecordingError(error instanceof Error ? error.message : "تعذر تجهيز الفيديو المعالج");
+      if (mounted.current) setRecordingError(error instanceof Error ? error.message : "تعذر تجهيز الفيديو المعالج");
       return;
     }
-    const stream = prepared.stream;
-    const watchedTracks = stream.getTracks().filter(track => track.readyState === "live");
+    try {
+      audio = await prepareRecordingAudio(prepared.stream, requestedAudio);
+    } catch (error) {
+      prepared.dispose(); starting.current = false; void disk?.discard();
+      if (mounted.current) setRecordingError(error instanceof Error ? error.message : "تعذر تجهيز الصوت");
+      return;
+    }
+    starting.current = false;
+    if (!mounted.current || request !== generation.current || document.hidden || streamRef.current !== original || !original.getVideoTracks().some(t => t.readyState === "live")) {
+      audio.dispose(); prepared.dispose(); void disk?.discard(); return;
+    }
+    const stream = audio.stream;
+    const watchedTracks = [...new Set([...original.getTracks(), ...stream.getTracks()])].filter(track => track.readyState === "live");
     const hasAudio = watchedTracks.some(track => track.kind === "audio");
     const stopOnTrackLoss = () => {
       const rec = owner;
@@ -107,17 +123,21 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
       if (mounted.current) setRecordingError("انقطع مصدر الصوت أو الصورة؛ جارٍ إنهاء التسجيل لحفظ الجزء المكتمل");
       try { rec.stop(); clearTimer(); } catch { discardRef.current?.(); reset(rec); }
     };
+    const audioContext = "context" in audio ? audio.context : undefined;
+    const onAudioState = () => { if (audioContext?.state !== "running") stopOnTrackLoss(); };
     const originalDispose = prepared.dispose.bind(prepared);
     let disposed = false;
     prepared.dispose = () => {
       if (disposed) return;
       disposed = true;
       watchedTracks.forEach(track => track.removeEventListener("ended", stopOnTrackLoss));
+      audioContext?.removeEventListener("statechange", onAudioState);
+      audio?.dispose();
       originalDispose();
     };
     const formats = recorderFormats(hasAudio).filter(m => MediaRecorder.isTypeSupported(m));
     const budget = recordingBudget((navigator as Navigator & { deviceMemory?: number }).deviceMemory);
-    const session = new RecordingSession({ mode: argsRef.current.mode, createdAt: Date.now(), filter: prepared.filter }, budget);
+    const session = new RecordingSession({ mode: argsRef.current.mode, createdAt: Date.now(), filter: prepared.filter + (audio.mode === "raw" ? "" : ` · Audio ${audio.mode}`) }, budget);
     // Some devices advertise a format but reject its encoder at construction.
     for (const mimeType of [...formats, ""]) {
       let rec: MediaRecorder | undefined;
@@ -204,10 +224,11 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
         discardRef.current = discard;
         sourceRef.current = prepared;
         watchedTracks.forEach(track => track.addEventListener("ended", stopOnTrackLoss));
+        audioContext?.addEventListener("statechange", onAudioState);
         setRecordingMime(active.mimeType || mimeType);
         setRecording(true); setPaused(false); setElapsed(0);
         runTimer();
-        if (watchedTracks.some(track => track.readyState !== "live")) stopOnTrackLoss();
+        if (watchedTracks.some(track => track.readyState !== "live") || (audioContext && audioContext.state !== "running")) stopOnTrackLoss();
         return;
       } catch {
         if (rec) { rec.ondataavailable = null; rec.onerror = null; rec.onstop = null; }

@@ -82,7 +82,8 @@ export function CinematicHUD(p: Props) {
         <span className="flex items-center gap-1"><Sparkles className="h-3 w-3" />إعداد: {stabLabel(p.stabilization)}</span>
       </div>
 
-      {/* Audio meter */}
+      {/* Audio meter: raw input, not a measurement of the post-DSP recording. */}
+      <span className="text-[9px] text-white/50">مستوى دخل الميكروفون الخام</span>
       <Meter meter={p.meter} />
 
       {/* System row */}

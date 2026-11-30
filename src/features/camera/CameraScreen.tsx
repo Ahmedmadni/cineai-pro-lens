@@ -167,6 +167,7 @@ export function CameraScreen() {
     metrics: recordingMetrics,
   } = useRecorder({
     streamRef,
+    audioMode: settings.recordingAudio,
     bitrate: settings.bitrate,
     filterName: filterDef.name,
     mode: settings.mode,
