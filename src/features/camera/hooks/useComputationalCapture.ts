@@ -19,8 +19,8 @@ type Args = {
 };
 
 const FRAME_PLANS: Record<ComputationalMode, { count: number; ev?: number[]; interval?: number }> = {
-  "smart-hdr":       { count: 3, ev: [-1.5, 0, 1.5], interval: 60 },
-  "detail-recovery": { count: 5, ev: [-1, -0.5, 0, 0.5, 1], interval: 55 },
+  "smart-hdr":       { count: 3, interval: 60 },
+  "detail-recovery": { count: 5, interval: 55 },
   "night":           { count: 8, interval: 90 },
   "super-res":       { count: 6, interval: 45 },
   "motion-freeze":   { count: 8, interval: 30 },
@@ -81,7 +81,7 @@ export function useComputationalCapture({ videoRef, onCapture }: Args) {
         type: "photo",
         url: URL.createObjectURL(result.blob),
         blob: result.blob,
-        filter: `Computational SDR: ${mode}`,
+        filter: mode === "super-res" ? "Computational SDR: fused upscale" : `Computational SDR: ${mode}`,
         mode: mode === "night" ? "night" : mode === "smart-hdr" || mode === "detail-recovery" ? "hdr" : "photo",
         createdAt: Date.now(),
         width: result.canvas.width,
