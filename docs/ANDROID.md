@@ -205,3 +205,7 @@ The former Super Resolution path used fixed-alpha blending on an enlarged canvas
 ### Export integrity
 
 Export uses actual MIME and extension, sanitizes filenames and rejects unsupported image encoders instead of silent fallback. Video export copies unchanged original bytes and rejects unsupported container conversion or explicit resize/FPS/HDR/watermark requests; codec/bitrate settings are not applied in copy mode. Export queue cancellation no longer auto-retries aborted work, active publication cannot be cancelled, and publication errors require manual retry to reduce duplicate files. Photo jobs use their own blob URL, independent of gallery preview lifecycle. Five tests added; CI remains blocked, no APK/device validation.
+
+### Recording recovery integration
+
+Integrated the recovery approach from separate PR #13 into the #19 stack. Before closing an OPFS recording, persist expected size, container MIME and capture metadata in a local journal when available. In-process finalization holds the recovery ID to avoid concurrent restoration. After a close attempt, uncertain files are preserved rather than deleted; recovery restores only matching byte count and recorded container label, not proof of decodability. IndexedDB records retain expected file size. Local journal failure does not prevent normal saving. Three regression cases added. This does not recover data that the browser never committed, or survive storage eviction. PR #13 is not independently merged. Last CI run 46361214484 failed without recorded steps/logs.

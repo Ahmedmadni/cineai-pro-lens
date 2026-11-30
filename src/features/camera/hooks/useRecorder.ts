@@ -1,3 +1,4 @@
+import { writeRecovery, holdRecovery, releaseRecovery } from "../engine/video/recoveryJournal";
 import { captureRepository } from "../engine/gallery/captureRepository";
 import { openDiskRecording } from "../engine/video/diskRecording";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -130,9 +131,17 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
           // Only the owner may affect the live UI or dispose its source.
           if (recorderRef.current === active) clearTimer();
           prepared.dispose();
+          const id = crypto.randomUUID();
+          let journaled = false;
           let blob: Blob | null;
-          try { blob = disk ? await disk.finish(active.mimeType) : session.finish(active.mimeType); }
+          if (disk) holdRecovery(id);
+          try {
+            blob = disk ? await disk.finish(active.mimeType, (bytes, mime) => {
+              journaled = writeRecovery({ id, localFile: disk.name, bytes, mime, ...session.metadata });
+            }) : session.finish(active.mimeType);
+          }
           catch {
+            releaseRecovery(id);
             const current = recorderRef.current === active;
             reset(active);
             if (mounted.current && current) setRecordingError("تعذر إنهاء كتابة الفيديو على التخزين المحلي");
@@ -140,25 +149,27 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
           }
           const current = recorderRef.current === active;
           if (!blob) {
+            releaseRecovery(id);
             reset(active);
             if (mounted.current && current) setRecordingError(previous => previous ?? "لم ينتج التسجيل ملف فيديو صالحًا");
             return;
           }
           const capture: Capture = {
-            id: crypto.randomUUID(), type: "video", url: "", blob, ...(disk ? { localFile: disk.name } : {}),
+            id, type: "video", url: "", blob, ...(disk ? { localFile: disk.name } : {}),
             filter: session.metadata.filter, mode: session.metadata.mode, createdAt: session.metadata.createdAt,
           };
           // Persist before notifying React; normal route teardown must not orphan a finished recording.
           let persisted = true;
           try { await captureRepository.save(capture); }
           catch { persisted = false; }
+          finally { releaseRecovery(id); }
           const show = mounted.current && recorderRef.current === active;
           reset(active);
           if (!show) return;
           const url = URL.createObjectURL(blob);
           try {
             argsRef.current.onCapture({ ...capture, url });
-            if (!persisted) setRecordingError("تعذر تسجيل بيانات الفيديو محليًا؛ صدّر المقطع قبل مغادرة التطبيق.");
+            if (!persisted) setRecordingError(journaled ? "تم حفظ ملف الفيديو وسجل استعادته؛ تعذر تحديث المعرض. صدّر المقطع احتياطيًا." : "تعذر تسجيل بيانات الفيديو محليًا؛ صدّر المقطع قبل مغادرة التطبيق.");
           } catch {
             URL.revokeObjectURL(url);
             setRecordingError("تعذر عرض التسجيل");
