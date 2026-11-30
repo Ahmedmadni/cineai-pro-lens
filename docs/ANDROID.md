@@ -201,3 +201,7 @@ Fixed translation sign: the estimated feature shift is inverted for drawing. Pro
 ### Bounded computational detail recovery
 
 The former Super Resolution path used fixed-alpha blending on an enlarged canvas. It now selects adequately aligned frames, fuses valid pixels with deghosting at source resolution, denoises and performs image-science processing before a bounded interpolation to at most 4 MP. Metadata records accepted displacement and rejected count. This is aligned SDR fusion + upscaling, not sub-pixel sensor reconstruction. Sharpening uses a luma-only adjustment with a noise threshold, local overshoot and channel-clipping protection. Smart HDR/detail recovery no longer inject synthetic exposure curves into their captured frames; both remain SDR enhancement. Four math tests added. No full Android build or device measurements completed; prior CI run 46356210595 failed.
+
+### Export integrity
+
+Export uses actual MIME and extension, sanitizes filenames and rejects unsupported image encoders instead of silent fallback. Video export copies unchanged original bytes and rejects unsupported container conversion or explicit resize/FPS/HDR/watermark requests; codec/bitrate settings are not applied in copy mode. Export queue cancellation no longer auto-retries aborted work, active publication cannot be cancelled, and publication errors require manual retry to reduce duplicate files. Photo jobs use their own blob URL, independent of gallery preview lifecycle. Five tests added; CI remains blocked, no APK/device validation.
