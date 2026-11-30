@@ -30,7 +30,7 @@ export function useFilterEngine({
     if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const r = new WebGLFilterRenderer(canvas);
+    let r = new WebGLFilterRenderer(canvas);
     if (!r.ok) { r.dispose(); setSupported(false); return; }
     rendererRef.current = r;
     setSupported(true);
@@ -69,11 +69,13 @@ export function useFilterEngine({
       const s = stateRef.current;
       if (video && video.readyState >= 2 && video.videoWidth && (newFrame || video.currentTime !== lastTime)) {
         lastTime = video.currentTime;
-        r.render(video, {
-          params: s.params, mirror: s.mirror, split: s.split,
-          lut: s.lut ?? null, colorSpace: s.colorSpace ?? "sRGB",
-        });
-        s.onFrame?.({ frameMs: r.lastFrameMs });
+        try {
+          r.render(video, {
+            params: s.params, mirror: s.mirror, split: s.split,
+            lut: s.lut ?? null, colorSpace: s.colorSpace ?? "sRGB",
+          });
+          s.onFrame?.({ frameMs: r.lastFrameMs });
+        } catch { fail(); return; }
       }
       schedule();
     };
@@ -81,8 +83,21 @@ export function useFilterEngine({
       cancel();
       if (!document.hidden) { lastTime = -1; schedule(); }
     };
-    const onLost = () => { stopped = true; cancel(); r.dispose(); rendererRef.current = null; setSupported(false); };
+    const fail = () => { stopped = true; cancel(); r.dispose(); rendererRef.current = null; setSupported(false); };
+    const onLost = (event: Event) => { event.preventDefault(); fail(); };
+    const onRestored = () => {
+      cancel();
+      r.dispose();
+      r = new WebGLFilterRenderer(canvas);
+      if (!r.ok) { fail(); return; }
+      rendererRef.current = r;
+      stopped = false;
+      lastTime = -1;
+      setSupported(true);
+      schedule();
+    };
     canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onRestored);
     document.addEventListener("visibilitychange", onVisibility);
     schedule();
 
@@ -91,6 +106,7 @@ export function useFilterEngine({
       cancel();
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
       r.dispose();
       rendererRef.current = null;
     };
@@ -104,7 +120,7 @@ export function useFilterEngine({
       if (!r || !v) return null;
       const s = stateRef.current;
       r.render(v, {
-        params: s.params, mirror: s.mirror, split: s.split,
+        params: s.params, mirror: s.mirror, split: { enabled: false, fraction: 0.5 },
         lut: s.lut ?? null, colorSpace: s.colorSpace ?? "sRGB",
       });
       return r.captureBitmap();

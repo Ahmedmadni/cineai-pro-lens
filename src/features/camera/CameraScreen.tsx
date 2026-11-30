@@ -149,16 +149,6 @@ export function CameraScreen() {
     void pluginRegistry.notifyCapture(c);
   }, [addCapture]);
 
-  const { snap, burst, startTimelapse, hdr, longExposure } = useCapture({
-    videoRef,
-    filterCss,
-    filterName: filterDef.name,
-    mirror: settings.mirror,
-    facing,
-    mode: settings.mode,
-    onCapture,
-  });
-
   const computational = useComputationalCapture({ videoRef, onCapture });
   const { get: getLut } = useLuts();
   const activeLut = getLut(settings.lutId);
@@ -242,6 +232,14 @@ export function CameraScreen() {
     onFrame: ({ frameMs }) => perfMonitor.push({ frameMs, gpuMs: frameMs, renderMs: frameMs }),
   });
   const useGpuFilter = settings.useFilterEngine && filterEngine.supported && ready;
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const { snap, burst, startTimelapse, hdr, longExposure } = useCapture({
+    videoRef, filterCss,
+    filterName: [filterDef.name, activeLut?.name].filter(Boolean).join(" + "),
+    mirror: settings.mirror, facing, mode: settings.mode, onCapture,
+    gpuCapture: settings.useFilterEngine || activeLut ? filterEngine.capture : undefined,
+    onError: setCaptureError,
+  });
 
   // Wave B: recording metrics + scene assistant
   const storage = useStorageBattery(recording, elapsed, effectiveFps);
@@ -320,6 +318,11 @@ export function CameraScreen() {
       return;
     }
     const runCapture = async () => {
+      setCaptureError(null);
+      if (activeLut && ["hdr", "longexposure", "night"].includes(settings.mode)) {
+        setCaptureError("هذا الوضع لا يدعم تطبيق LUT بعد؛ اختر التصوير العادي أو أوقف LUT");
+        return;
+      }
       setFlashOverlay(true);
       setTimeout(() => setFlashOverlay(false), 150);
       setBusy(true);
@@ -385,6 +388,7 @@ export function CameraScreen() {
     stopRec,
     settings,
     modeDef,
+    activeLut,
     burst,
     hdr,
     longExposure,
@@ -739,6 +743,9 @@ export function CameraScreen() {
             <span>{recordingError}</span>
             <button type="button" className="shrink-0 text-primary" onClick={dismissRecordingError}>إغلاق</button>
           </div>
+        )}
+        {captureError && (
+          <div role="alert" className="absolute inset-x-4 top-20 z-[60] rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl" onClick={() => setCaptureError(null)}>{captureError}</div>
         )}
         {galleryError && (
           <div role="alert" className="absolute inset-x-4 top-36 z-[60] flex items-center justify-between gap-3 rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl">

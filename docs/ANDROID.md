@@ -185,3 +185,7 @@ CUBE imports require an exact RGB grid, finite numbers, a single size declaratio
 ### LUT library feedback and true color samples
 
 The LUT store notifies every mounted consumer after successful import/delete. Import batches continue after individual failures and report actual successes and errors; file selection resets so a failed file can be retried. Deleting the selected LUT clears selection only after durable deletion. Tile swatches are eight actual RGB8 trilinear samples at full strength, not arbitrary hash-based hue gradients; they are not photographic or live previews. Three sampling tests added. Android build remains blocked (run 46353131295 ended without recorded steps or logs).
+
+### GPU capture correctness
+
+WebGL validates texture allocations, device texture limits, LUT dimensions/finite samples, and draw errors before marking a frame valid. Preview restores its renderer on a WebGL context-restored event; failure falls back to the ordinary preview. Normal, burst and interval JPEG snapshots now use the selected GPU renderer rather than silently dropping LUT effects, and exclude the comparison split from saved output. Failed GPU snapshots report an error instead of publishing ungraded frames; simultaneous snapshots are rejected. LUT is explicitly unavailable in HDR/night/long-exposure modes pending integration. Frame-time and device compatibility must be measured, including the cost of GL error checks. Native CameraX live preview grading is not part of this change.

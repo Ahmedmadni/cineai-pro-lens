@@ -9,6 +9,8 @@ type Args = {
   facing: "user" | "environment";
   mode: Mode;
   onCapture: (c: Capture) => void;
+  gpuCapture?: () => Promise<Blob | null>;
+  onError?: (message: string) => void;
 };
 
 function drawFrame(
@@ -22,35 +24,52 @@ function drawFrame(
   ctx.restore();
 }
 
-export function useCapture({ videoRef, filterCss, filterName, mirror, facing, mode, onCapture }: Args) {
-  const argsRef = useRef({ filterCss, filterName, mirror, facing, mode, onCapture });
-  argsRef.current = { filterCss, filterName, mirror, facing, mode, onCapture };
+export function useCapture({ videoRef, filterCss, filterName, mirror, facing, mode, onCapture, gpuCapture, onError }: Args) {
+  const argsRef = useRef({ filterCss, filterName, mirror, facing, mode, onCapture, gpuCapture, onError });
+  argsRef.current = { filterCss, filterName, mirror, facing, mode, onCapture, gpuCapture, onError };
+  const capturing = useRef(false);
 
   const snap = useCallback(async (overrideMode?: Mode): Promise<Capture | null> => {
-    const { filterCss, filterName, mirror, facing, mode, onCapture } = argsRef.current;
+    const { filterCss, filterName, mirror, facing, mode, onCapture, gpuCapture, onError } = argsRef.current;
     const video = videoRef.current;
-    if (!video || !video.videoWidth) return null;
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    drawFrame(ctx, video, filterCss, facing === "user" && mirror, canvas.width, canvas.height);
-    const blob: Blob | null = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.95));
-    if (!blob) return null;
-    const cap: Capture = {
-      id: crypto.randomUUID(), type: "photo", url: URL.createObjectURL(blob),
-      blob, filter: filterName, mode: overrideMode ?? mode, createdAt: Date.now(),
-      width: canvas.width, height: canvas.height,
-    };
-    onCapture(cap);
-    return cap;
+    if (capturing.current || !video || !video.videoWidth || !video.videoHeight || video.readyState < 2) return null;
+    capturing.current = true;
+    const width = video.videoWidth, height = video.videoHeight;
+    let canvas: HTMLCanvasElement | null = null;
+    try {
+      let blob: Blob | null;
+      if (gpuCapture) {
+        blob = await gpuCapture();
+        if (!blob) throw new Error("تعذر حفظ الصورة المعالجة؛ لم تُحفظ نسخة دون الفلتر");
+      } else {
+        canvas = document.createElement("canvas");
+        canvas.width = width; canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("تعذر إنشاء الصورة");
+        drawFrame(ctx, video, filterCss, facing === "user" && mirror, width, height);
+        const target = canvas;
+        blob = await new Promise<Blob | null>(res => target.toBlob(res, "image/jpeg", 0.95));
+      }
+      if (!blob) throw new Error("تعذر ترميز الصورة");
+      const cap: Capture = {
+        id: crypto.randomUUID(), type: "photo", url: URL.createObjectURL(blob),
+        blob, filter: filterName, mode: overrideMode ?? mode, createdAt: Date.now(), width, height,
+      };
+      onCapture(cap);
+      return cap;
+    } catch (e) {
+      onError?.(e instanceof Error ? e.message : "تعذر الالتقاط");
+      return null;
+    } finally {
+      capturing.current = false;
+      if (canvas) canvas.width = canvas.height = 1;
+    }
   }, [videoRef]);
 
   // Burst mode — N rapid shots
   const burst = useCallback(async (count = 10, intervalMs = 100) => {
     for (let i = 0; i < count; i++) {
-      await snap("burst");
+      if (!await snap("burst")) break;
       await new Promise((r) => setTimeout(r, intervalMs));
     }
   }, [snap]);
