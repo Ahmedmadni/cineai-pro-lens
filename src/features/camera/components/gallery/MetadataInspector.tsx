@@ -1,6 +1,7 @@
 // Wave C3 — Metadata inspector drawer.
 // Full EXIF-style readout of the capture sidecar + tags + JSON export.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { probeVideo, type VideoProbe } from "../../engine/video/probeVideo";
 import { X, Copy, Download, Star, Tag } from "lucide-react";
 import type { Capture } from "../../types";
 import { MetadataStore } from "../../engine/metadata/sidecar";
@@ -20,6 +21,17 @@ export function MetadataInspector({ capture, onClose }: Props) {
   const lib = useGalleryLibrary();
   const entry = lib.entry(capture.id);
   const [tagDraft, setTagDraft] = useState("");
+  const [observed, setObserved] = useState<{ id: string; value: VideoProbe | null } | null>(null);
+  useEffect(() => {
+    if (capture.type !== "video") return;
+    const ctrl = new AbortController();
+    void probeVideo(capture.blob, ctrl.signal).then(value => {
+      if (!ctrl.signal.aborted) setObserved({ id: capture.id, value });
+    });
+    return () => ctrl.abort();
+  }, [capture.id, capture.type, capture.blob]);
+  const measured = observed?.id === capture.id ? observed.value : null;
+  const isVideo = capture.type === "video";
 
   const meta: CaptureMetadata = useMemo(() => {
     const stored = MetadataStore.get(capture.id);
@@ -34,7 +46,8 @@ export function MetadataInspector({ capture, onClose }: Props) {
     };
   }, [capture]);
 
-  const json = JSON.stringify({ ...meta, library: entry, sizeBytes: capture.blob?.size ?? 0 }, null, 2);
+  const json = JSON.stringify({ ...meta, library: entry, sizeBytes: capture.blob?.size ?? 0,
+    ...(isVideo ? { resolution: measured ? `${measured.width}×${measured.height}` : null, fps: null, observedFile: measured, mime: capture.blob.type } : {}) }, null, 2);
 
   const copy = () => void navigator.clipboard?.writeText(json);
   const exportJson = () => {
@@ -74,9 +87,14 @@ export function MetadataInspector({ capture, onClose }: Props) {
         <Row label="التاريخ" value={new Date(meta.createdAt).toLocaleString("ar")} />
         <Row label="النوع" value={capture.type === "photo" ? "صورة" : "فيديو"} />
         <Row label="الوضع" value={meta.mode} />
-        <Row label="الدقة" value={meta.resolution} />
+        <Row label="الدقة" value={isVideo ? measured ? `${measured.width}×${measured.height}` : observed?.id === capture.id ? "غير متاحة" : "جارٍ القراءة" : capture.width && capture.height ? `${capture.width}×${capture.height}` : "غير متاحة"} />
         <Row label="النسبة" value={meta.ratio} />
-        <Row label="FPS" value={meta.fps} />
+        <Row label="FPS" value="غير مقاس من الملف" />
+        {isVideo && <>
+          <Row label="صيغة الملف" value={capture.blob.type || "غير معروفة"} />
+          <Row label="مدة الفيديو" value={measured?.durationSeconds != null ? `${measured.durationSeconds.toFixed(2)} ث` : "غير متاحة"} />
+          <Row label="متوسط معدل البيانات الكلي" value={measured?.averageBitrate != null ? `${(measured.averageBitrate / 1e6).toFixed(2)} Mbps` : "غير متاح"} />
+        </>}
         <Row label="ISO" value={meta.iso ?? "تلقائي"} />
         <Row label="الغالق" value={meta.shutter ? `1/${Math.round(1 / meta.shutter)}` : "تلقائي"} />
         <Row label="توازن اللون" value={meta.wb ? `${meta.wb}K` : "تلقائي"} />

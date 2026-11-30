@@ -165,6 +165,7 @@ export function CameraScreen() {
     recordingError,
     dismissRecordingError,
     recordingMime,
+    metrics: recordingMetrics,
   } = useRecorder({
     streamRef,
     bitrate: settings.bitrate,
@@ -831,10 +832,10 @@ export function CameraScreen() {
               <CinematicHUD
                 elapsed={elapsed}
                 paused={paused}
-                fps={effectiveFps}
-                bitrate={settings.bitrate}
+                fps={recordingMetrics?.fps ?? 0}
+                bitrate={recordingMetrics?.encoderBitrate ?? 0}
                 codec={recordingMime.split(";")[0].replace("video/", "") || "—"}
-                resolution={settings.resolution}
+                resolution={recordingMetrics?.width && recordingMetrics.height ? `${recordingMetrics.width}×${recordingMetrics.height}` : "—"}
                 meter={audioEngine.meter}
                 storageGB={storage.storageGB}
                 batteryPct={storage.batteryPct}

@@ -1,3 +1,4 @@
+import { ActiveRecordingClock, sourceMetrics, type SourceMetrics } from "../engine/video/recordingMetrics";
 import { writeRecovery, holdRecovery, releaseRecovery } from "../engine/video/recoveryJournal";
 import { captureRepository } from "../engine/gallery/captureRepository";
 import { openDiskRecording } from "../engine/video/diskRecording";
@@ -29,17 +30,21 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
   const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [recordingMime, setRecordingMime] = useState("");
+  const [metrics, setMetrics] = useState<SourceMetrics | null>(null);
+  const clock = useRef(new ActiveRecordingClock());
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const argsRef = useRef({ mode, onCapture, createSource });
   argsRef.current = { mode, onCapture, createSource };
 
   const clearTimer = useCallback(() => {
+    clock.current.pause(performance.now());
     if (timerRef.current !== null) clearInterval(timerRef.current);
     timerRef.current = null;
   }, []);
   const runTimer = useCallback(() => {
     clearTimer();
-    timerRef.current = setInterval(() => setElapsed(s => s + 1), 1000);
+    clock.current.start(performance.now());
+    timerRef.current = setInterval(() => setElapsed(clock.current.seconds(performance.now())), 250);
   }, [clearTimer]);
   const reset = useCallback((rec: MediaRecorder) => {
     if (recorderRef.current !== rec) return;
@@ -176,6 +181,8 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
           }
         };
         active.start(1000);
+        clock.current = new ActiveRecordingClock();
+        setMetrics(sourceMetrics(stream.getVideoTracks()[0]?.getSettings() ?? {}, active.videoBitsPerSecond, hasAudio));
         recorderRef.current = active;
         owner = active;
         discardRef.current = discard;
@@ -235,5 +242,5 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     };
   }, [clearTimer]);
 
-  return { recording, paused, elapsed, start, stop, pause, resume, recordingError, dismissRecordingError, recordingMime };
+  return { recording, paused, elapsed, start, stop, pause, resume, recordingError, dismissRecordingError, recordingMime, metrics };
 }
