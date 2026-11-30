@@ -111,8 +111,10 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource,
       return;
     }
     starting.current = false;
-    if (!mounted.current || request !== generation.current || document.hidden || streamRef.current !== original || !original.getVideoTracks().some(t => t.readyState === "live")) {
-      audio.dispose(); prepared.dispose(); void disk?.discard(); return;
+    if (!mounted.current || request !== generation.current || document.hidden || streamRef.current !== original || !original.getVideoTracks().some(t => t.readyState === "live") || prepared.isActive?.() === false) {
+      audio.dispose(); prepared.dispose(); void disk?.discard();
+      if (mounted.current && request === generation.current && !document.hidden) setRecordingError("توقف مصدر الفيديو أثناء تجهيز التسجيل");
+      return;
     }
     const stream = audio.stream;
     const watchedTracks = [...new Set([...original.getTracks(), ...stream.getTracks()])].filter(track => track.readyState === "live");

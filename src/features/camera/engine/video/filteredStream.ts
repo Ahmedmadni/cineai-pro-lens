@@ -1,7 +1,7 @@
 import { FrameCadence } from "./frameCadence";
 import { WebGLFilterRenderer, type RenderInputs } from "../filters/WebGLFilterRenderer";
 
-export type RecordingSource = { stream: MediaStream; filter: string; dispose(): void };
+export type RecordingSource = { stream: MediaStream; filter: string; dispose(): void; isActive?(): boolean };
 export type FilteredVideoOptions = {
   gpu: boolean; inputs: RenderInputs; css: string; fps: number; name: string; onEnded: () => void;
 };
@@ -105,7 +105,7 @@ export function createFilteredStream(video: HTMLVideoElement, source: MediaStrea
     document.addEventListener("visibilitychange", onVisibility);
     canvas.addEventListener("webglcontextlost", onContextLost);
     schedule();
-    return { stream, filter: options.name, dispose };
+    return { stream, filter: options.name, dispose, isActive: () => !disposed && !ended && valid() };
   } catch (error) {
     dispose();
     throw error;

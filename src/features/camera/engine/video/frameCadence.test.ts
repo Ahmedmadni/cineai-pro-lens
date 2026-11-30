@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { FrameCadence } from "./frameCadence";
 describe("decoded frame cadence", () => {
+  it("rejects invalid frame rates", () => {
+    for (const fps of [0, NaN, 61, Infinity]) expect(() => new FrameCadence(fps)).toThrow();
+  });
   it("rejects repeated or regressing timestamps", () => {
     const c = new FrameCadence(30);
     expect(c.accept(1)).toBe(true);
