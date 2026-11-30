@@ -40,7 +40,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /** Opt-in native JPEG camera. No WebView stream or internet is used here. */
-@OptIn(ExperimentalCamera2Interop::class)
+@androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
 class NativePhotoActivity : AppCompatActivity() {
     private var lut: NativeLut? = null
     private val lutWorker = Executors.newSingleThreadExecutor()
@@ -84,6 +84,7 @@ class NativePhotoActivity : AppCompatActivity() {
     private var maxFocusDiopters = 0f
     private var supportedWhiteBalance = emptyList<Int>()
     private var capabilitiesCameraId: String? = null
+    private var resetAfterBackground = false
     private data class SensorOverrides(val iso: Int? = null, val shutterNs: Long? = null, val focus: Float? = null, val wb: Int? = null)
     private var overrides = SensorOverrides()
     private data class CameraChoice(val id: String, val front: Boolean, val label: String)
@@ -281,15 +282,27 @@ class NativePhotoActivity : AppCompatActivity() {
             preview.previewStreamState.observe(this) { state ->
                 val streaming = state == PreviewView.StreamState.STREAMING
                 val activeId = controller.cameraInfo?.let { runCatching { Camera2CameraInfo.from(it).cameraId }.getOrNull() }
-                controlsReady = streaming && (selectedCameraId == null || activeId == selectedCameraId)
+                val facingMatches = controller.cameraInfo?.let { info ->
+                    runCatching { Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.LENS_FACING) }.getOrNull()
+                } == if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+                controlsReady = streaming && if (selectedCameraId != null) activeId == selectedCameraId else facingMatches
                 shutter.isEnabled = controlsReady && !saving && !manualApplying
                 flip.isEnabled = controlsReady && !saving && !manualApplying && hasFront && hasBack
                 refreshControls()
                 if (controlsReady && !saving) {
                     loadManualCapabilities()
                     if (lensInfoVisible) updateLensInfo()
+                    if (resetAfterBackground && !manualApplying) {
+                        resetAfterBackground = false
+                        applyOverrides(SensorOverrides()) { ok ->
+                            if (!ok) {
+                                controlsReady = false
+                                refreshControls()
+                                status.text = "تعذر إعادة إعدادات الكاميرا؛ أعد فتح التصوير"
+                            } else status.text = "استؤنف التصوير بالإعدادات التلقائية"
+                        }
+                    } else if (!manualApplying) status.text = "CameraX · اضغط للتركيز أو قرّب بإصبعين"
                 }
-                if (streaming && !saving) status.text = "CameraX · اضغط للتركيز أو قرّب بإصبعين"
             }
         } catch (e: Exception) {
             status.text = "تعذر تشغيل الكاميرا الأصلية. يمكنك الرجوع للمحرك السابق."
@@ -418,7 +431,7 @@ class NativePhotoActivity : AppCompatActivity() {
         }
         zoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser && controlsReady && !saving) {
+                if (fromUser && controlsReady && !saving && !manualApplying) {
                     val future = controller.setLinearZoom(progress / 100f)
                     val generation = controlGeneration
                     future.addListener({
@@ -655,7 +668,7 @@ class NativePhotoActivity : AppCompatActivity() {
             }
             override fun onStartTrackingTouch(bar: SeekBar) {}
             override fun onStopTrackingTouch(bar: SeekBar) {
-                if (manualEnabled && controlsReady && !saving) {
+                if (manualEnabled && controlsReady && !saving && !manualApplying) {
                     updateManualLabels()
                     applyManualExposure(selectedIso, selectedShutterNs) { ok ->
                         if (!ok) status.text = "تعذر تطبيق ISO على هذا الحساس"
@@ -669,7 +682,7 @@ class NativePhotoActivity : AppCompatActivity() {
             }
             override fun onStartTrackingTouch(bar: SeekBar) {}
             override fun onStopTrackingTouch(bar: SeekBar) {
-                if (manualEnabled && controlsReady && !saving) {
+                if (manualEnabled && controlsReady && !saving && !manualApplying) {
                     updateManualLabels()
                     applyManualExposure(selectedIso, selectedShutterNs) { ok ->
                         if (!ok) status.text = "تعذر تطبيق سرعة الغالق على هذا الحساس"
@@ -746,6 +759,15 @@ class NativePhotoActivity : AppCompatActivity() {
             runCatching { future.get() }.onFailure { status.text = "تعذر تشغيل المصباح" }
             refreshControls()
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    override fun onStop() {
+        controlGeneration++
+        controlsReady = false
+        resetAfterBackground = overrides != SensorOverrides() || manualApplying || resetAfterBackground
+        manualApplying = false
+        if (::controller.isInitialized) refreshControls()
+        super.onStop()
     }
 
     override fun onDestroy() {

@@ -196,7 +196,7 @@ class NativeVideoActivity : AppCompatActivity() {
             // Only advertise explicit HDR encodings supported by this Recorder/camera.
             val candidates = listOf(DynamicRange.SDR, DynamicRange.HLG_10_BIT, DynamicRange.HDR10_10_BIT)
             supportedRanges = candidates.filter { range ->
-                capabilities.isDynamicRangeSupported(range) && capabilities.getSupportedQualities(range).isNotEmpty()
+                range in capabilities.supportedDynamicRanges && capabilities.getSupportedQualities(range).isNotEmpty()
             }
             if (requestedRange !in supportedRanges) requestedRange = DynamicRange.SDR
             supportedQualities = capabilities.getSupportedQualities(requestedRange)

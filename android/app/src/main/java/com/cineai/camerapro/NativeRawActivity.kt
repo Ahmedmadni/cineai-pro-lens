@@ -40,7 +40,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /** Separate RAW-only path. No JPEG conversion or fabricated RAW output. */
-@OptIn(ExperimentalCamera2Interop::class)
+@androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
 class NativeRawActivity : AppCompatActivity() {
     private lateinit var preview: PreviewView
     private lateinit var status: TextView
