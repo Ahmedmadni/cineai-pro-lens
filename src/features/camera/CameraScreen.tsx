@@ -407,7 +407,7 @@ export function CameraScreen() {
   const nativeOpening = useRef(false);
   const [nativePhotoError, setNativePhotoError] = useState<string | null>(null);
   const launchNativePhoto = async (video = false, raw = false, grade = false) => {
-    if (nativeOpening.current || recording || busy || isVideo) return;
+    if (nativeOpening.current || recording || busy || computational.busy || (isVideo && !video)) return;
     nativeOpening.current = true;
     setNativePhotoError(null);
     setActiveTool(null);
@@ -1054,6 +1054,7 @@ export function CameraScreen() {
       {activeTool === "video" && (
         <VideoStudioPanel
           orientation={orientation}
+          onNativeVideo={supportsNativePhoto() && !recording && !busy && !computational.busy ? () => void launchNativePhoto(true) : undefined}
           onPresetApplied={(fps, bitrate) => {
             update("fps", fps);
             update("bitrate", bitrate);
@@ -1096,7 +1097,7 @@ export function CameraScreen() {
         <ProPanel
           onNativePhoto={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto() : undefined}
           onNativeLut={supportsNativePhoto() && !!activeLut && !recording && !busy && !isVideo ? () => void launchNativePhoto(false, false, true) : undefined}
-          onNativeVideo={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto(true) : undefined}
+          onNativeVideo={supportsNativePhoto() && !recording && !busy && !computational.busy ? () => void launchNativePhoto(true) : undefined}
           onNativeRaw={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto(false, true) : undefined}
           orientation={orientation}
           settings={settings}

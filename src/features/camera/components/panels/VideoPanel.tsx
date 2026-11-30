@@ -56,7 +56,7 @@ export function VideoPanel(p: Props) {
           <PanelToggle label="الميكروفون" icon={p.settings.micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
             value={p.settings.micOn} onChange={(v) => p.update("micOn", v)} />
           <PanelToggle label="مراقبة مستوى الصوت" value={p.settings.audioMonitor} onChange={(v) => p.update("audioMonitor", v)} />
-          <PanelToggle label="تثبيت الصورة" value={p.settings.stabilization} onChange={(v) => p.update("stabilization", v)} />
+          <PanelToggle label="تفضيل التثبيت (غير مؤكد في WebView)" value={p.settings.stabilization} onChange={(v) => p.update("stabilization", v)} />
         </div>
       </PanelSection>
     </FloatingPanel>
