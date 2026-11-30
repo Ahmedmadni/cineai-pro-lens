@@ -1,12 +1,12 @@
 // Milestone 3 — React hook that orchestrates a computational capture.
 // Handles burst capture, fusion, cancellation, progress, and quality scoring
 // without leaking any of the underlying engine details into UI code.
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   captureBurst, releaseBurst, fuse, scoreCapture,
 } from "../engine/computational";
 import { recommendNightFrameCount } from "../engine/imageScience/night";
-import type { FusionMode, FusionResult } from "../engine/computational/types";
+import type { Burst, FusionMode, FusionResult } from "../engine/computational/types";
 import type { Capture } from "../types";
 
 export type ComputationalMode = FusionMode;
@@ -31,6 +31,7 @@ export function useComputationalCapture({ videoRef, onCapture }: Args) {
   const [progress, setProgress] = useState<Progress>(null);
   const [lastResult, setLastResult] = useState<FusionResult | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
@@ -38,18 +39,21 @@ export function useComputationalCapture({ videoRef, onCapture }: Args) {
 
   const run = useCallback(async (mode: ComputationalMode, strength = 0.6) => {
     const video = videoRef.current;
-    if (!video?.videoWidth || busy) return null;
+    if (!video?.videoWidth || abortRef.current || document.hidden) return null;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
     setProgress({ p: 0, label: "capture" });
 
+    let burst: Burst | undefined;
+    const onHidden = () => { if (document.hidden) ctrl.abort(); };
+    document.addEventListener("visibilitychange", onHidden);
     try {
       const plan = FRAME_PLANS[mode];
       // Adaptive frame count: night mode samples current scene brightness and
       // captures more frames when it's darker.
       const count = mode === "night" ? recommendNightFrameCount(video, plan.count) : plan.count;
-      const burst = await captureBurst(video, {
+      burst = await captureBurst(video, {
         count,
         intervalMs: plan.interval,
         evCurve: plan.ev,
@@ -66,6 +70,7 @@ export function useComputationalCapture({ videoRef, onCapture }: Args) {
         onProgress: (p, label) => setProgress({ p: 0.4 + 0.55 * p, label }),
       });
 
+      if (ctrl.signal.aborted) return null;
       // Quality scoring for the fused output.
       const ctx = result.canvas.getContext("2d")!;
       const q = scoreCapture(ctx.getImageData(0, 0, result.canvas.width, result.canvas.height));
@@ -76,7 +81,7 @@ export function useComputationalCapture({ videoRef, onCapture }: Args) {
         type: "photo",
         url: URL.createObjectURL(result.blob),
         blob: result.blob,
-        filter: `Computational: ${mode}`,
+        filter: `Computational SDR: ${mode}`,
         mode: mode === "night" ? "night" : mode === "smart-hdr" || mode === "detail-recovery" ? "hdr" : "photo",
         createdAt: Date.now(),
         width: result.canvas.width,
@@ -84,16 +89,17 @@ export function useComputationalCapture({ videoRef, onCapture }: Args) {
       };
       onCapture(cap);
       setLastResult(result);
-      releaseBurst(burst);
       setProgress({ p: 1, label: "done" });
       return result;
     } catch (e) {
       if ((e as Error).name !== "AbortError") console.error("[computational]", e);
       return null;
     } finally {
+      document.removeEventListener("visibilitychange", onHidden);
+      if (burst) releaseBurst(burst);
       setBusy(false);
       abortRef.current = null;
-      setTimeout(() => setProgress(null), 400);
+      setProgress(null);
     }
   }, [videoRef, busy, onCapture]);
 

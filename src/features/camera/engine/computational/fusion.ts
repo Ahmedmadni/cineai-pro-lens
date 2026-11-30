@@ -14,7 +14,9 @@ export function frameToImageData(f: Frame): ImageData {
   const c = newCanvas(f.width, f.height);
   const ctx = c.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(f.bitmap as CanvasImageSource, 0, 0);
-  return ctx.getImageData(0, 0, f.width, f.height);
+  const data = ctx.getImageData(0, 0, f.width, f.height);
+  c.width = c.height = 1;
+  return data;
 }
 
 /** Simple mean fusion with per-pixel weights (weight function receives luma 0..1). */
@@ -36,10 +38,12 @@ export function meanFuse(
     const ctx = c.getContext("2d", { willReadFrequently: true })!;
     drawAligned(ctx, f, off);
     const img = ctx.getImageData(0, 0, w, h);
+    c.width = c.height = 1;
     const evGain = Math.pow(2, -f.ev); // normalise to metered
 
     for (let p = 0; p < w * h; p++) {
       const s = p * 4, d = p * 3;
+      if (img.data[s + 3] === 0) continue; // shifted transparent border is not a black pixel
       const r = img.data[s] * evGain;
       const g = img.data[s + 1] * evGain;
       const b = img.data[s + 2] * evGain;
@@ -63,10 +67,10 @@ export function meanFuse(
   const out = new ImageData(w, h);
   for (let p = 0; p < w * h; p++) {
     const d = p * 3, s = p * 4;
-    const wgt = wAcc[p] || 1;
-    out.data[s] = Math.min(255, acc[d] / wgt);
-    out.data[s + 1] = Math.min(255, acc[d + 1] / wgt);
-    out.data[s + 2] = Math.min(255, acc[d + 2] / wgt);
+    const wgt = wAcc[p];
+    out.data[s] = wgt > 0 ? Math.min(255, acc[d] / wgt) : refData.data[s];
+    out.data[s + 1] = wgt > 0 ? Math.min(255, acc[d + 1] / wgt) : refData.data[s + 1];
+    out.data[s + 2] = wgt > 0 ? Math.min(255, acc[d + 2] / wgt) : refData.data[s + 2];
     out.data[s + 3] = 255;
   }
   return out;
