@@ -332,17 +332,7 @@ class NativeRawActivity : AppCompatActivity() {
         } else {
             @Suppress("DEPRECATION")
             val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "CineAI Camera Pro")
-            check(folder.isDirectory || folder.mkdirs())
-            val destination = File(folder, exportName)
-            if (destination.exists() && destination.length() == file.length() && sameRawBytes(file, destination.inputStream())) {
-                MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf(mime), null)
-                return
-            }
-            check(!destination.exists())
-            try {
-                file.copyTo(destination)
-                check(destination.length() == file.length() && sameRawBytes(file, destination.inputStream()))
-            } catch (e: Exception) { destination.delete(); throw e }
+            val destination = publishLegacyRaw(file, folder, exportName)
             MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf(mime), null)
         }
     }
