@@ -4,13 +4,17 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - "**"
+      - main
     tags:
       - "v*"
+  pull_request:
+    types: [opened, synchronize, reopened]
 
-# Superseded pushes on the same ref should not consume another full build.
+permissions:
+  contents: read
+
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: android-apk-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,8 +48,16 @@ jobs:
         run: bun run android:sync
 
       - name: Build debug APK
-        run: bash ./gradlew assembleDebug --no-daemon
+        run: bash ./gradlew testDebugUnitTest assembleDebug --no-daemon
         working-directory: android
+
+      - name: Upload Gradle test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-results
+          path: android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

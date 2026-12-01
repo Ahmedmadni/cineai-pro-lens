@@ -31,17 +31,16 @@ const thermalColor = {
   serious: "text-orange-400", critical: "text-red-500",
 } as const;
 
-function fmtTC(sec: number, fps: number) {
+function fmtTC(sec: number) {
   const s = Math.floor(sec);
   const hh = Math.floor(s / 3600).toString().padStart(2, "0");
   const mm = Math.floor((s % 3600) / 60).toString().padStart(2, "0");
   const ss = (s % 60).toString().padStart(2, "0");
-  const ff = Math.floor((sec - s) * fps).toString().padStart(2, "0");
-  return `${hh}:${mm}:${ss}:${ff}`;
+  return `${hh}:${mm}:${ss}`;
 }
 
 export function CinematicHUD(p: Props) {
-  const remainingMin = p.storageGB != null
+  const remainingMin = p.storageGB != null && p.bitrate > 0
     ? Math.max(0, Math.round((p.storageGB * 8e9) / p.bitrate / 60))
     : null;
 
@@ -63,14 +62,14 @@ export function CinematicHUD(p: Props) {
           )}
           <span className="text-[10px] font-bold text-red-400">REC</span>
         </div>
-        <span className="font-mono text-sm font-bold tabular-nums text-white">{fmtTC(p.elapsed, p.fps)}</span>
+        <span className="font-mono text-sm font-bold tabular-nums text-white">{fmtTC(p.elapsed)}</span>
       </div>
 
       {/* Format row */}
       <div className="flex items-center justify-between text-[10px] text-white/80">
-        <span className="flex items-center gap-1"><Video className="h-3 w-3" />{p.resolution.toUpperCase()} · {p.fps}p</span>
+        <span className="flex items-center gap-1"><Video className="h-3 w-3" />{p.resolution} · {p.fps > 0 ? `${p.fps.toFixed(1)} FPS (المصدر)` : "FPS —"}</span>
         <span className="uppercase tracking-wider text-white/60">{p.codec}</span>
-        <span>{Math.round(p.bitrate / 1e6)}M</span>
+        <span>{p.bitrate > 0 ? `${(p.bitrate / 1e6).toFixed(1)} Mbps (هدف)` : "—"}</span>
       </div>
 
       {/* Look row */}
@@ -80,10 +79,11 @@ export function CinematicHUD(p: Props) {
           {p.lutName ?? "بدون LUT"}
         </span>
         <span className="rounded-full bg-white/10 px-1.5 py-0.5 uppercase">{p.colorProfile}</span>
-        <span className="flex items-center gap-1"><Sparkles className="h-3 w-3" />{stabLabel(p.stabilization)}</span>
+        <span className="flex items-center gap-1"><Sparkles className="h-3 w-3" />إعداد: {stabLabel(p.stabilization)}</span>
       </div>
 
-      {/* Audio meter */}
+      {/* Audio meter: raw input, not a measurement of the post-DSP recording. */}
+      <span className="text-[9px] text-white/50">مستوى دخل الميكروفون الخام</span>
       <Meter meter={p.meter} />
 
       {/* System row */}

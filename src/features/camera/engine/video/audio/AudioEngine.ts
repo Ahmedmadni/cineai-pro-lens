@@ -1,3 +1,4 @@
+import { audioLevels } from "./levelMath";
 // Milestone 4 — Professional audio DSP engine.
 // Wraps the raw audio track with an AudioContext graph:
 //   source -> highpass -> noiseGate -> compressor(limiter) -> autoGain -> analyser -> destination
@@ -40,20 +41,32 @@ export class AudioEngine {
   private dest: MediaStreamAudioDestinationNode | null = null;
   private peakHold = 0;
   private peakHoldT = 0;
+  private samples: Float32Array<ArrayBuffer> | null = null;
+  private channels = 0;
 
   constructor(private opts: AudioEngineOptions) {}
 
-  attach(stream: MediaStream) {
+  attach(stream: MediaStream, monitorOnly = false) {
     this.detach();
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
-    const tracks = stream.getAudioTracks();
+    const tracks = stream.getAudioTracks().filter(t => t.readyState === "live");
     if (!tracks.length) return;
 
     const ctx = new AC();
     this.ctx = ctx;
     const source = ctx.createMediaStreamSource(new MediaStream(tracks));
     this.src = source;
+    this.channels = tracks[0].getSettings().channelCount ?? 0;
+    if (monitorOnly) {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      this.analyser = analyser;
+      this.samples = new Float32Array(analyser.fftSize);
+      source.connect(analyser);
+      void ctx.resume().catch(() => {});
+      return;
+    }
 
     const hp = ctx.createBiquadFilter();
     hp.type = "highpass";
@@ -85,16 +98,20 @@ export class AudioEngine {
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.4;
     this.analyser = analyser;
+    this.samples = new Float32Array(analyser.fftSize);
 
     const dest = ctx.createMediaStreamDestination();
     this.dest = dest;
 
-    source.connect(hp).connect(gate).connect(comp).connect(gain).connect(analyser).connect(dest);
+    source.connect(hp).connect(gate).connect(gain).connect(comp).connect(analyser).connect(dest);
+    void ctx.resume().catch(() => {});
   }
 
   detach() {
     try { this.src?.disconnect(); } catch { /* noop */ }
-    try { this.ctx?.close(); } catch { /* noop */ }
+    try { void this.ctx?.close().catch(() => {}); } catch { /* noop */ }
+    this.dest?.stream.getTracks().forEach(t => t.stop());
+    this.samples = null; this.channels = 0; this.peakHold = 0; this.peakHoldT = 0;
     this.ctx = this.src = this.hp = this.gate = this.comp = this.gain = this.analyser = this.dest = null;
   }
 
@@ -107,23 +124,15 @@ export class AudioEngine {
   }
 
   meter(): AudioMeterFrame {
-    if (!this.analyser) return { rms: 0, peak: 0, peakHold: 0, clip: false, channels: 0 };
-    const buf = new Uint8Array(this.analyser.fftSize);
-    this.analyser.getByteTimeDomainData(buf);
-    let sum = 0; let peak = 0;
-    for (let i = 0; i < buf.length; i++) {
-      const v = (buf[i] - 128) / 128;
-      sum += v * v;
-      const a = Math.abs(v);
-      if (a > peak) peak = a;
-    }
-    const rms = Math.min(1, Math.sqrt(sum / buf.length) * 2);
+    if (!this.analyser || !this.samples || this.ctx?.state !== "running") return { rms: 0, peak: 0, peakHold: 0, clip: false, channels: 0 };
+    this.analyser.getFloatTimeDomainData(this.samples);
+    const { rms, peak, clip } = audioLevels(this.samples);
     const now = performance.now();
     if (peak >= this.peakHold || now - this.peakHoldT > 800) { this.peakHold = peak; this.peakHoldT = now; }
     return {
       rms, peak, peakHold: this.peakHold,
-      clip: peak >= 0.98,
-      channels: this.ctx?.destination.channelCount ?? 1,
+      clip,
+      channels: this.channels,
     };
   }
 
@@ -134,19 +143,19 @@ export class AudioEngine {
 
 export async function detectMic(stream: MediaStream | null): Promise<MicInfo> {
   const track = stream?.getAudioTracks()[0];
-  if (!track) return { label: "لا يوجد", kind: "internal", deviceId: null, sampleRate: null, channels: 0 };
+  if (!track || track.readyState !== "live") return { label: "لا يوجد", kind: "unknown", deviceId: null, sampleRate: null, channels: 0 };
   const label = track.label ?? "";
   const lower = label.toLowerCase();
   const kind: MicInfo["kind"] =
     lower.includes("bluetooth") || lower.includes("airpods") || lower.includes("hands-free") ? "bluetooth" :
     lower.includes("usb") || lower.includes("external") || lower.includes("headset") ? "external" :
-    "internal";
+    lower.includes("internal") || lower.includes("built-in") ? "internal" : "unknown";
   const settings = track.getSettings() as MediaTrackSettings & { sampleRate?: number; channelCount?: number };
   return {
-    label: label || "الميكروفون الداخلي",
+    label: label || "الميكروفون (النوع غير معروف)",
     kind,
     deviceId: settings.deviceId ?? null,
     sampleRate: settings.sampleRate ?? null,
-    channels: settings.channelCount ?? 1,
+    channels: settings.channelCount ?? 0,
   };
 }

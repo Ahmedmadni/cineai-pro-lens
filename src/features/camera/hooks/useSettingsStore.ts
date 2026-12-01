@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import type { Preset, Mode, Ratio, ResolutionKey } from "../types";
+import type { RecordingAudioMode } from "../engine/video/audio/recordingAudio";
 import type { CompositionType } from "../components/overlays/CompositionOverlays";
 
 
@@ -19,6 +20,7 @@ export type Settings = {
   mirror: boolean;
   micOn: boolean;
   audioMonitor: boolean;
+  recordingAudio: RecordingAudioMode;
   timerSec: number;
   stabilization: boolean;
   hdr: boolean;
@@ -84,6 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mirror: true,
   micOn: true,
   audioMonitor: false,
+  recordingAudio: "raw",
   timerSec: 0,
   stabilization: true,
   hdr: false,

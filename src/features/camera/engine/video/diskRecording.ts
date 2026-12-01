@@ -3,7 +3,7 @@ const PREFIX = "cineai-recording-";
 export const QUEUE_LIMIT = 16 * 1024 * 1024;
 
 export function isRecordingFile(name: string) {
-  return /^cineai-recording-[a-f0-9-]{36}\.capture$/.test(name);
+  return /^cineai-recording-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.capture$/.test(name);
 }
 async function directory() {
   if (!navigator.storage?.getDirectory) throw new Error("FILE_RECORDING_UNAVAILABLE");
@@ -16,7 +16,7 @@ export async function removeRecordingFile(name: string) {
 export async function readRecordingFile(name: string, mime: string): Promise<Blob> {
   if (!isRecordingFile(name)) throw new Error("INVALID_RECORDING_FILE");
   const file = await (await (await directory()).getFileHandle(name)).getFile();
-  return new Blob([file], { type: mime });
+  return file.slice(0, file.size, mime);
 }
 
 /** Sequential writer: release each chunk once written and bound the pending queue. */
@@ -65,18 +65,23 @@ export async function openDiskRecording(onFailure?: (error: unknown) => void) {
       if (!mime && chunk.type) mime = chunk.type;
       return queue.append(chunk);
     },
-    async finish(fallback: string) {
+    async finish(fallback: string, beforeCommit?: (bytes: number, mime: string) => void) {
       if (settled) return null;
       settled = true;
+      let commitAttempted = false;
       try {
         await queue.drain();
+        if (!bytes) throw new Error("EMPTY_RECORDING");
+        beforeCommit?.(bytes, mime || fallback);
+        commitAttempted = true;
         await writer.close();
         const blob = await readRecordingFile(name, mime || fallback);
         if (!bytes || blob.size !== bytes) throw new Error("INCOMPLETE_RECORDING");
         return blob;
       } catch (error) {
         await writer.abort().catch(() => {});
-        await root.removeEntry(name).catch(() => {});
+        // Once close is attempted the commit outcome can be uncertain. Preserve the file and journal.
+        if (!commitAttempted) await root.removeEntry(name).catch(() => {});
         throw error;
       }
     },
