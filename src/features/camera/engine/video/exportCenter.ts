@@ -68,19 +68,4 @@ export function enqueueExport(req: ExportRequest): Job {
   });
 }
 
-export async function generateThumbnail(videoUrl: string, atMs = 500): Promise<string | null> {
-  return new Promise((resolve) => {
-    const v = document.createElement("video");
-    v.src = videoUrl; v.crossOrigin = "anonymous"; v.muted = true; v.playsInline = true;
-    v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(atMs / 1000, v.duration - 0.1); });
-    v.addEventListener("seeked", () => {
-      const c = document.createElement("canvas");
-      c.width = v.videoWidth; c.height = v.videoHeight;
-      const ctx = c.getContext("2d");
-      if (!ctx) return resolve(null);
-      ctx.drawImage(v, 0, 0);
-      resolve(c.toDataURL("image/jpeg", 0.75));
-    });
-    v.addEventListener("error", () => resolve(null));
-  });
-}
+export { generateThumbnail } from "./videoThumbnail";
