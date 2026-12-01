@@ -1,4 +1,5 @@
 import type { Lut, LutBlendMode } from "@/features/camera/engine/lut/types";
+import { quantizeLutGrid } from "@/features/camera/engine/lut/rgb8";
 
 export type NativeLutPayload = { name: string; size: number; rgb: string; intensity: number; blend: LutBlendMode };
 
@@ -9,15 +10,10 @@ export function packNativeLut(lut: Lut, intensity: number, blend: LutBlendMode):
   if (!Number.isFinite(intensity) || intensity < 0 || intensity > 1 ||
       !["normal", "multiply", "screen", "overlay", "soft-light"].includes(blend))
     throw new Error("إعدادات LUT غير صالحة");
+  const bytes = quantizeLutGrid(lut.size, lut.data, 33);
   const chunks: string[] = [];
-  for (let offset = 0; offset < lut.data.length; offset += 8192) {
-    const bytes = new Uint8Array(Math.min(8192, lut.data.length - offset));
-    for (let i = 0; i < bytes.length; i++) {
-      const value = lut.data[offset + i];
-      if (!Number.isFinite(value)) throw new Error("بيانات LUT غير صالحة");
-      bytes[i] = Math.max(0, Math.min(255, Math.round(value * 255)));
-    }
-    chunks.push(String.fromCharCode(...bytes));
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
   }
   return { name: lut.name.slice(0, 80), size: lut.size, rgb: btoa(chunks.join("")), intensity, blend };
 }

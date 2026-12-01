@@ -6,6 +6,7 @@
 //   - Exposed frame-time stats (last render ms) for the diagnostics monitor.
 import type { FilterParams } from "./types";
 import type { Lut, LutBlendMode } from "../lut/types";
+import { quantizeLutGrid } from "../lut/rgb8";
 
 const VERT = /* glsl */ `#version 300 es
 precision highp float;
@@ -290,11 +291,7 @@ export class WebGLFilterRenderer {
     if (this.uploadedLut === lut) return;
     if (!Number.isInteger(lut.size) || lut.size < 2 || lut.size > this.maxCubeSize || lut.data.length !== lut.size ** 3 * 3)
       throw new Error("LUT grid unsupported by GPU");
-    const bytes = new Uint8Array(lut.data.length);
-    for (let i = 0; i < lut.data.length; i++) {
-      if (!Number.isFinite(lut.data[i])) throw new Error("Invalid LUT sample");
-      bytes[i] = Math.max(0, Math.min(255, Math.round(lut.data[i] * 255)));
-    }
+    const bytes = quantizeLutGrid(lut.size, lut.data, this.maxCubeSize);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_3D, this.lutTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
