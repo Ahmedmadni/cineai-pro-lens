@@ -92,13 +92,9 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-boot-timeout: 420
-          pre-emulator-launch-script: |
-            df -h "$HOME" "$ANDROID_HOME"
-            available_kib=$(df -Pk "$HOME" | awk 'NR == 2 {print $4}')
-            if [ "$available_kib" -lt 9437184 ]; then
-              echo "::error::Less than 9 GiB free after emulator SDK installation"
-              exit 1
-            fi
+          # This action executes pre-emulator-launch-script as one shell command.
+          # Keep it on one line; a multiline if block is split into separate sh calls.
+          pre-emulator-launch-script: test "$(df -Pk "$HOME" | awk 'NR == 2 {print $4}')" -ge 9437184
           script: cd android && bash ./gradlew :app:connectedDebugAndroidTest --no-daemon
 
       - name: Upload instrumentation diagnostics
