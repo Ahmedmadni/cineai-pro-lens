@@ -5,6 +5,7 @@ export type PersistedLut = {
   category?: string;
   source: string;
   createdAt: number;
+  threeDlDepth?: 8 | 10 | 12 | 16;
 };
 
 export function isPersistedLut(value: unknown): value is PersistedLut {
@@ -14,7 +15,8 @@ export function isPersistedLut(value: unknown): value is PersistedLut {
     typeof entry.name === "string" && typeof entry.source === "string" &&
     (entry.format === "cube" || entry.format === "3dl") &&
     typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt) && entry.createdAt >= 0 &&
-    (entry.category === undefined || typeof entry.category === "string");
+    (entry.category === undefined || typeof entry.category === "string") &&
+    (entry.threeDlDepth === undefined || (entry.format === "3dl" && [8,10,12,16].includes(entry.threeDlDepth)));
 }
 
 /** Reads for mutation must never silently drop invalid or duplicate records. */
