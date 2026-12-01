@@ -4,7 +4,7 @@ The automated build proves compilation and packaging, not camera hardware compat
 
 ## Installed-package checks
 
-CI compiles the instrumentation test APK. To run its three checks on an attached device with USB debugging:
+CI compiles and executes the instrumentation checks on an Android 15 (API 35) Pixel 2 emulator. This validates package metadata, activity visibility/orientation flags and FileProvider configuration; it does not emulate real camera sensor behavior. To repeat the same checks on an attached device with USB debugging:
 ```sh
 bun run android:sync
 cd android

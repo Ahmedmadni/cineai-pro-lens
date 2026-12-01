@@ -59,6 +59,17 @@ jobs:
           test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
         working-directory: android
 
+      - name: Run app instrumentation tests on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: cd android && bash ./gradlew :app:connectedDebugAndroidTest --no-daemon
+
+
       - name: Validate optimized release build (unsigned, not distributed)
         run: bash ./gradlew assembleRelease bundleRelease -PallowUnsignedRelease=true --no-daemon
         working-directory: android
