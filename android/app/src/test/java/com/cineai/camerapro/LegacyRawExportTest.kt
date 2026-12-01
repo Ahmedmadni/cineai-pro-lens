@@ -28,6 +28,29 @@ class LegacyRawExportTest {
         assertTrue(source.exists())
     }
 
+    @Test fun verifiesLargeFilesAcrossComparisonBufferBoundaries() {
+        val bytes = ByteArray(150001) { (it % 251).toByte() }
+        val source = folder.newFile("large.dng").apply { writeBytes(bytes) }
+        val output = folder.newFolder("large-export")
+        val first = publishLegacyRaw(source, output, "large.dng")
+        val changed = bytes.clone().apply { this[70000] = (this[70000] + 1).toByte() }
+        first.writeBytes(changed)
+        val recovered = publishLegacyRaw(source, output, "large.dng")
+        assertNotEquals(first, recovered)
+        assertArrayEquals(changed, first.readBytes())
+        assertArrayEquals(bytes, recovered.readBytes())
+        assertEquals(recovered, publishLegacyRaw(source, output, "large.dng"))
+        assertArrayEquals(bytes, source.readBytes())
+    }
+
+    @Test fun failedExportPreservesSourceAndExistingDestination() {
+        val source = folder.newFile("original.dng").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val blocked = folder.newFile("blocked").apply { writeText("keep") }
+        assertTrue(runCatching { publishLegacyRaw(source, blocked, "capture.dng") }.isFailure)
+        assertEquals("keep", blocked.readText())
+        assertArrayEquals(byteArrayOf(1, 2, 3), source.readBytes())
+    }
+
     @Test fun rejectsPathTraversal() {
         val source = folder.newFile("original.dng")
         val output = folder.newFolder("export")
