@@ -21,7 +21,8 @@ export type Job = {
   error?: string;
   label: string;
   meta?: Partial<CaptureMetadata>;
-  run: (report: (p: number) => void, signal: AbortSignal) => Promise<void>;
+  committing?: boolean;
+  run: (report: (p: number) => void, signal: AbortSignal, beginCommit: () => void) => Promise<void>;
 };
 
 type Listener = (jobs: Job[]) => void;
@@ -49,17 +50,22 @@ export class CaptureQueue {
 
   cancel(id: string) {
     const j = this.jobs.get(id); if (!j) return;
+    if (j.committing || !["pending", "running", "paused"].includes(j.status)) return;
     this.controllers.get(id)?.abort();
     j.status = "cancelled"; j.updatedAt = Date.now();
     this.emit();
   }
   retry(id: string) {
     const j = this.jobs.get(id); if (!j) return;
-    j.status = "pending"; j.error = undefined; j.progress = 0;
+    if (this.controllers.has(id) || !["error", "cancelled"].includes(j.status)) return;
+    j.status = "pending"; j.error = undefined; j.progress = 0; j.attempts = 0; j.committing = false;
     j.updatedAt = Date.now();
     this.emit(); void this.drain();
   }
-  remove(id: string) { this.jobs.delete(id); this.emit(); }
+  remove(id: string) {
+    if (this.controllers.has(id)) return;
+    this.jobs.delete(id); this.emit();
+  }
   pause() { this.paused = true; this.emit(); }
   resume() { this.paused = false; this.emit(); void this.drain(); }
 
@@ -78,18 +84,27 @@ export class CaptureQueue {
         const next = this.list().find((j) => j.status === "pending");
         if (!next) break;
         next.status = "running"; next.attempts++; next.updatedAt = Date.now();
-        this.emit();
+        next.committing = false;
         const ctrl = new AbortController();
         this.controllers.set(next.id, ctrl);
+        this.emit();
         try {
-          await next.run((p) => { next.progress = p; next.updatedAt = Date.now(); this.emit(); }, ctrl.signal);
+          if (ctrl.signal.aborted) throw new Error("cancelled");
+          await next.run((p) => {
+            if (!ctrl.signal.aborted) { next.progress = Math.max(0, Math.min(1,p)); next.updatedAt = Date.now(); this.emit(); }
+          }, ctrl.signal, () => {
+            if (ctrl.signal.aborted) throw new Error("cancelled");
+            next.committing = true; this.emit();
+          });
           if (ctrl.signal.aborted) next.status = "cancelled";
           else { next.status = "done"; next.progress = 1; }
         } catch (err) {
           next.error = err instanceof Error ? err.message : String(err);
-          if (next.attempts < next.maxAttempts) next.status = "pending";
+          if (ctrl.signal.aborted) next.status = "cancelled";
+          else if (!next.committing && next.attempts < next.maxAttempts) next.status = "pending";
           else next.status = "error";
         } finally {
+          next.committing = false;
           this.controllers.delete(next.id);
           next.updatedAt = Date.now();
           this.emit();

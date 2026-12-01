@@ -47,12 +47,13 @@ function motionDiff(a: ImageData, b: ImageData): number {
   for (let y = 0; y < h; y += step) {
     for (let x = 0; x < w; x += step) {
       const i = (y * w + x) * 4;
+      if (a.data[i+3] === 0 || b.data[i+3] === 0) continue;
       const la = luma8(a.data[i], a.data[i + 1], a.data[i + 2]);
       const lb = luma8(b.data[i], b.data[i + 1], b.data[i + 2]);
       sum += Math.abs(la - lb); n++;
     }
   }
-  return Math.min(1, sum / n / 30);
+  return n ? Math.min(1, sum / n / 30) : 1;
 }
 
 /**
@@ -76,6 +77,7 @@ export function selectAndScoreFrames(burst: Burst): {
     const ctx = c.getContext("2d", { willReadFrequently: true })!;
     drawAligned(ctx, f, offsets[i]);
     rendered.push(ctx.getImageData(0, 0, f.width, f.height));
+    c.width = c.height = 1;
   }
 
   // Reference = sharpest of the first three frames — often the trigger frame
@@ -122,7 +124,7 @@ export function selectAndScoreFrames(burst: Burst): {
   for (const s of scores) {
     const tooMuchMotion = s.motion > 0.55;
     const tooDim = s.confidence < median * 0.55;
-    if (!forcedKeep.has(s.index) && (tooMuchMotion || tooDim)) {
+    if (s.index !== refIndex && (tooMuchMotion || (!forcedKeep.has(s.index) && tooDim))) {
       s.rejected = true; rejected++;
     }
   }
@@ -156,12 +158,14 @@ export function fuseWeighted(
   const acc = new Float32Array(w * h * 3);
   const wAcc = new Float32Array(w * h);
 
-  const ref = frameToImageData(burst.frames[refIndex]);
+  const ref = frameToImageData(burst.frames[0]);
   const refDrawn = (() => {
     const c = newCanvas(w, h);
     const ctx = c.getContext("2d", { willReadFrequently: true })!;
     drawAligned(ctx, burst.frames[refIndex], offsets[refIndex]);
-    return ctx.getImageData(0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h);
+    c.width = c.height = 1;
+    return data;
   })();
 
   for (let i = 0; i < burst.frames.length; i++) {
@@ -171,17 +175,20 @@ export function fuseWeighted(
     const ctx = c.getContext("2d", { willReadFrequently: true })!;
     drawAligned(ctx, f, offsets[i]);
     const img = ctx.getImageData(0, 0, w, h);
+    c.width = c.height = 1;
     const evGain = Math.pow(2, -f.ev);
 
     for (let p = 0; p < w * h; p++) {
       const s = p * 4, d = p * 3;
+      if (img.data[s + 3] === 0) continue;
       const r = img.data[s] * evGain;
       const g = img.data[s + 1] * evGain;
       const b = img.data[s + 2] * evGain;
 
       let wgt = weights[i];
       if (i !== refIndex) {
-        const rr = refDrawn.data[s], rg = refDrawn.data[s + 1], rb = refDrawn.data[s + 2];
+        const reference = refDrawn.data[s+3] ? refDrawn.data : ref.data;
+        const rr = reference[s], rg = reference[s + 1], rb = reference[s + 2];
         const diff = (Math.abs(r - rr) + Math.abs(g - rg) + Math.abs(b - rb)) / (3 * 255);
         if (diff > deghostThreshold) {
           // Soft roll-off: proportionally down-weight ghosted pixels.

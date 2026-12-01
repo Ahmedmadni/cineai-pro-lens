@@ -55,7 +55,7 @@ export async function fuseHdr(burst: Burst, opts: FusionOptions = { mode: "smart
     canvas,
     blob,
     metadata: {
-      mode: "smart-hdr",
+      mode: opts.mode === "detail-recovery" ? "detail-recovery" : "smart-hdr",
       frameCount: burst.frames.length,
       totalMs: performance.now() - t0,
       stages,

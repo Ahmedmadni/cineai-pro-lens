@@ -19,7 +19,8 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   const gate = useRef(new StreamRequestGate());
   const background = useRef(false);
   const suspended = useRef(false);
-  const pending = useRef(new Set<Promise<MediaStream>>());
+  const pending = useRef(new Set<Promise<MediaStream | null>>());
+  const mounted = useRef(false);
   const stop = useCallback(() => {
     gate.current.invalidate();
     const stream = streamRef.current;
@@ -41,7 +42,7 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   });
 
   const start = useCallback(async () => {
-    if (suspended.current || background.current || (typeof document !== "undefined" && document.hidden)) return;
+    if (!mounted.current || suspended.current || background.current || (typeof document !== "undefined" && document.hidden)) return;
     stop();
     const request = gate.current.begin();
     try {
@@ -55,11 +56,15 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
         height: res.h,
         fps,
         audio,
+      }).then(stream => {
+        // Adopt or stop before the pending promise settles, so handoff cannot outrun cleanup.
+        if (!gate.current.accept(request, stream)) return null;
+        streamRef.current = stream;
+        return stream;
       });
       pending.current.add(opening);
       const stream = await opening.finally(() => pending.current.delete(opening));
-      if (!gate.current.accept(request, stream)) return;
-      streamRef.current = stream;
+      if (!stream || !gate.current.accept(request, stream)) return;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => {});
@@ -103,8 +108,9 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   }, [facing, resolution, fps, audio, stop]);
 
   useEffect(() => {
-    start();
-    return stop;
+    mounted.current = true;
+    void start();
+    return () => { mounted.current = false; stop(); };
   }, [start, stop]);
 
   // Android/Chrome lifecycle: release the sensor when the app leaves the
@@ -132,6 +138,7 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   }, []);
 
   const suspendPreview = useCallback(async () => {
+    if (!mounted.current) throw new Error("شاشة الكاميرا مغلقة");
     suspended.current = true;
     stop();
     setReady(false);
@@ -142,11 +149,13 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
         Promise.allSettled(openings),
         new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("الكاميرا السابقة لم تتحرر بعد")), 2500); }),
       ]);
+      if (!mounted.current) throw new Error("شاشة الكاميرا مغلقة");
+      stop();
     } finally { if (timeout) clearTimeout(timeout); }
   }, [stop]);
   const resumePreview = useCallback(() => {
     suspended.current = false;
-    void startRef.current();
+    if (mounted.current) void startRef.current();
   }, []);
   return { videoRef, streamRef, error, ready, caps, start, applyConstraints, suspendPreview, resumePreview };
 }
