@@ -49,7 +49,7 @@ export function emptyMetadata(): CaptureMetadata {
     exposureComp: 0, zoom: 1,
     filterId: "none", filterName: "None", filterIntensity: 1,
     lutId: null, lutName: null, lutIntensity: 1, lutBlend: "normal",
-    colorSpace: "sRGB",
+    colorSpace: "unknown",
     aiModules: [],
     extras: {},
   };
