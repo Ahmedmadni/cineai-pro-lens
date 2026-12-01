@@ -6,6 +6,7 @@
 //   - Exposed frame-time stats (last render ms) for the diagnostics monitor.
 import type { FilterParams } from "./types";
 import type { Lut, LutBlendMode } from "../lut/types";
+import { quantizeLutGrid } from "../lut/rgb8";
 
 const VERT = /* glsl */ `#version 300 es
 precision highp float;
@@ -195,7 +196,10 @@ export class WebGLFilterRenderer {
   private buffer: WebGLBuffer | null = null;
   private tex: WebGLTexture | null = null;
   private lutTex: WebGLTexture | null = null;
-  private uploadedLutId: string | null = null;
+  private uploadedLut: Lut | null = null;
+  private maxTextureSize = 0;
+  private maxCubeSize = 0;
+  private frameValid = false;
   private uniforms: Record<string, WebGLUniformLocation | null> = {};
   private startTime = performance.now();
   /** Last render duration in ms — read by PerfMonitor. */
@@ -205,6 +209,8 @@ export class WebGLFilterRenderer {
     const gl = canvas.getContext("webgl2", { alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
     if (!gl) { this.ok = false; return; }
     this.gl = gl;
+    this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    this.maxCubeSize = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE);
 
     const vs = compile(gl, gl.VERTEX_SHADER, VERT);
     const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
@@ -230,6 +236,7 @@ export class WebGLFilterRenderer {
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
     this.tex = gl.createTexture();
+    if (!this.tex) { this.ok = false; this.dispose(); return; }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -239,6 +246,7 @@ export class WebGLFilterRenderer {
 
     // Placeholder identity 3D LUT so sampler3D is always bound.
     this.lutTex = gl.createTexture();
+    if (!this.lutTex) { this.ok = false; this.dispose(); return; }
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_3D, this.lutTex);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -259,7 +267,8 @@ export class WebGLFilterRenderer {
     for (const k of U) this.uniforms[k] = gl.getUniformLocation(p, k);
     gl.uniform1i(this.uniforms.u_tex, 0);
     gl.uniform1i(this.uniforms.u_lut, 1);
-    this.ok = true;
+    this.ok = gl.getError() === gl.NO_ERROR && !gl.isContextLost();
+    if (!this.ok) this.dispose();
   }
 
   private uploadIdentityLut(size: number) {
@@ -279,14 +288,16 @@ export class WebGLFilterRenderer {
 
   private uploadLut(lut: Lut) {
     const gl = this.gl; if (!gl || !this.lutTex) return;
-    if (this.uploadedLutId === lut.id) return;
-    const bytes = new Uint8Array(lut.data.length);
-    for (let i = 0; i < lut.data.length; i++) bytes[i] = Math.max(0, Math.min(255, Math.round(lut.data[i] * 255)));
+    if (this.uploadedLut === lut) return;
+    if (!Number.isInteger(lut.size) || lut.size < 2 || lut.size > this.maxCubeSize || lut.data.length !== lut.size ** 3 * 3)
+      throw new Error("LUT grid unsupported by GPU");
+    const bytes = quantizeLutGrid(lut.size, lut.data, this.maxCubeSize);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_3D, this.lutTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, lut.size, lut.size, lut.size, 0, gl.RGB, gl.UNSIGNED_BYTE, bytes);
-    this.uploadedLutId = lut.id;
+    if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw new Error("LUT texture upload failed");
+    this.uploadedLut = lut;
   }
 
   resize(w: number, h: number) {
@@ -297,14 +308,30 @@ export class WebGLFilterRenderer {
   }
 
   render(video: HTMLVideoElement, inputs: RenderInputs) {
+    if (video.readyState < 2) {
+      this.frameValid = false;
+      throw new Error("GPU frame unavailable");
+    }
+    this.renderSource(video, video.videoWidth, video.videoHeight, inputs);
+  }
+
+  renderStill(source: HTMLCanvasElement, inputs: RenderInputs) {
+    this.renderSource(source, source.width, source.height, inputs);
+  }
+
+  private renderSource(source: HTMLVideoElement | HTMLCanvasElement, width: number, height: number, inputs: RenderInputs) {
     const gl = this.gl;
-    if (!gl || !this.program || !video.videoWidth) return;
+    this.frameValid = false;
+    if (!gl || !this.program || gl.isContextLost() || width <= 0 || height <= 0)
+      throw new Error("GPU frame unavailable");
+    if (width > this.maxTextureSize || height > this.maxTextureSize)
+      throw new Error("Frame exceeds GPU texture limit");
     const t0 = performance.now();
-    this.resize(video.videoWidth, video.videoHeight);
+    this.resize(width, height);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
     const lutActive = !!(inputs.lut?.enabled && inputs.lut.lut);
     if (lutActive && inputs.lut!.lut) this.uploadLut(inputs.lut!.lut!);
@@ -339,14 +366,21 @@ export class WebGLFilterRenderer {
     gl.uniform1i(u.u_colorSpace, inputs.colorSpace === "DisplayP3" ? 1 : inputs.colorSpace === "Rec709" ? 2 : 0);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw new Error("GPU rendering failed");
+    this.frameValid = true;
     this.lastFrameMs = performance.now() - t0;
   }
 
   captureBitmap(): Promise<Blob | null> {
-    return new Promise((res) => this.canvas.toBlob(res, "image/jpeg", 0.95));
+    if (!this.frameValid || !this.gl || this.gl.isContextLost()) return Promise.resolve(null);
+    return new Promise((res, reject) => {
+      try { this.canvas.toBlob(res, "image/jpeg", 0.95); } catch (e) { reject(e); }
+    });
   }
 
   dispose() {
+    this.frameValid = false;
+    this.uploadedLut = null;
     const gl = this.gl;
     if (!gl) return;
     if (this.tex) gl.deleteTexture(this.tex);
