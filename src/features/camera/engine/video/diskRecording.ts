@@ -24,15 +24,16 @@ export class DiskChunkQueue {
   private tail: Promise<void> = Promise.resolve();
   private pending = 0;
   private failure: unknown;
+  private hasFailed = false;
   private closed = false;
   constructor(private writer: { write(data: Blob): Promise<void> }, private limit = QUEUE_LIMIT, private onFailure?: (error: unknown) => void) {}
   append(chunk: Blob): boolean {
     if (this.closed || !chunk.size) return false;
-    if (this.failure) return true;
+    if (this.hasFailed) return true;
     this.pending += chunk.size;
     this.tail = this.tail.then(async () => {
-      try { if (!this.failure) await this.writer.write(chunk); }
-      catch (error) { this.failure = error; try { this.onFailure?.(error); } catch { /* preserve storage failure */ } }
+      try { if (!this.hasFailed) await this.writer.write(chunk); }
+      catch (error) { this.hasFailed = true; this.failure = error; try { this.onFailure?.(error); } catch { /* preserve storage failure */ } }
       finally { this.pending -= chunk.size; }
     });
     return this.pending >= this.limit;
@@ -40,7 +41,7 @@ export class DiskChunkQueue {
   async drain() {
     this.closed = true;
     await this.tail;
-    if (this.failure) throw this.failure;
+    if (this.hasFailed) throw this.failure;
   }
 }
 
