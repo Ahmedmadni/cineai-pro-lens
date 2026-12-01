@@ -5,7 +5,8 @@ import { Upload, Search, Star, Trash2 } from "lucide-react";
 import { FloatingPanel, PanelChip, PanelRow, PanelSection } from "../shell/FloatingPanel";
 import { useLuts } from "../../engine/lut/useLuts";
 import { LUT_CATEGORIES, type LutCategory } from "../../engine/lut/presets";
-import type { LutBlendMode } from "../../engine/lut/types";
+import type { Lut, LutBlendMode } from "../../engine/lut/types";
+import { lutSwatch } from "../../engine/lut/swatch";
 
 type Props = {
   orientation: "portrait" | "landscape";
@@ -28,6 +29,8 @@ export function LutPanel(p: Props) {
   const [cat, setCat] = useState<LutCategory>("all");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const importing = useRef(false);
+  const [notice, setNotice] = useState<{ imported: number; failures: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const filtered = useMemo(() => {
@@ -41,10 +44,33 @@ export function LutPanel(p: Props) {
   const recentList = p.recents.map((id) => luts.find((l) => l.id === id)).filter(Boolean).slice(0, 6);
 
   const onImport = async (files: FileList | null) => {
-    if (!files || !files.length) return;
+    if (!files || !files.length || importing.current) return;
+    importing.current = true;
+    const selected = Array.from(files);
     setBusy(true);
-    try { for (const f of Array.from(files)) await importFile(f); }
-    finally { setBusy(false); }
+    setNotice(null);
+    let imported = 0;
+    const failures: string[] = [];
+    try {
+      for (const f of selected) {
+        try { await importFile(f); imported++; }
+        catch (e) { failures.push(`${f.name}: ${e instanceof Error ? e.message : "تعذر الاستيراد"}`); }
+      }
+      setNotice({ imported, failures });
+    } finally {
+      importing.current = false;
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const deleteLut = (id: string) => {
+    try {
+      remove(id);
+      if (p.activeId === id) p.onSelect(null);
+    } catch (e) {
+      setNotice({ imported: 0, failures: [e instanceof Error ? e.message : "تعذر حذف LUT"] });
+    }
   };
 
   return (
@@ -72,6 +98,13 @@ export function LutPanel(p: Props) {
         </button>
       </div>
 
+      {notice && (
+        <div role={notice.failures.length ? "alert" : "status"} className="mb-3 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-white/85">
+          {notice.imported > 0 && <p>تم حفظ {notice.imported} ملف LUT.</p>}
+          {notice.failures.length > 0 && <p>تعذر تنفيذ {notice.failures.length} عملية.</p>}
+          {notice.failures.slice(0, 5).map((message, i) => <p key={i} className="mt-1 break-words text-red-300">{message}</p>)}
+        </div>
+      )}
       {recentList.length > 0 && !q && (
         <PanelSection title="الأخيرة">
           <div className="flex gap-2 overflow-x-auto pb-1">
@@ -127,7 +160,7 @@ export function LutPanel(p: Props) {
                 fav={p.favorites.includes(l.id)}
                 onPick={() => { p.onSelect(l.id); p.onClose(); }}
                 onFav={() => p.onToggleFavorite(l.id)}
-                onDelete={l.builtIn ? undefined : () => remove(l.id)}
+                onDelete={l.builtIn || busy ? undefined : () => deleteLut(l.id)}
               />
             ))}
           </div>
@@ -158,10 +191,11 @@ export function LutPanel(p: Props) {
 function LutTile({
   lut, active, fav, onPick, onFav, onDelete, compact,
 }: {
-  lut: { id: string; name: string; size: number; builtIn?: boolean };
+  lut: Lut;
   active: boolean; fav?: boolean;
   onPick: () => void; onFav: () => void; onDelete?: () => void; compact?: boolean;
 }) {
+  const patches = useMemo(() => lutSwatch(lut), [lut]);
   return (
     <div
       className={`group relative flex flex-col overflow-hidden rounded-2xl border transition ${
@@ -169,10 +203,9 @@ function LutTile({
       } ${active ? "border-primary shadow-[0_0_18px_rgba(212,166,74,0.35)]" : "border-white/10"}`}
     >
       <button onClick={onPick} className="flex flex-1 flex-col active:scale-95">
-        <div
-          className="relative w-full flex-1 bg-gradient-to-br from-amber-200 via-rose-400 to-indigo-600"
-          style={{ filter: hashHueFilter(lut.id) }}
-        />
+        <div className="grid w-full flex-1 grid-cols-4 grid-rows-2" aria-label="عينات ألوان LUT الفعلية عند الشدة الكاملة">
+          {patches.map((color, i) => <span key={i} style={{ backgroundColor: color }} />)}
+        </div>
         <span className={`px-1.5 py-1 text-center text-[10px] font-semibold ${
           active ? "bg-primary text-primary-foreground" : "bg-white/5 text-white/85"
         }`}>
@@ -182,7 +215,7 @@ function LutTile({
       <button
         onClick={(e) => { e.stopPropagation(); onFav(); }}
         className={`absolute left-1 top-1 grid h-5 w-5 place-items-center rounded-full transition ${
-          fav ? "bg-primary text-primary-foreground" : "bg-black/50 text-white/70 opacity-0 group-hover:opacity-100"
+          fav ? "bg-primary text-primary-foreground" : "bg-black/50 text-white/70 opacity-100"
         }`}
         aria-label="مفضلة"
       >
@@ -191,7 +224,7 @@ function LutTile({
       {onDelete && (
         <button
           onClick={(e) => { e.stopPropagation(); onDelete(); }}
-          className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-white/70 opacity-0 group-hover:opacity-100"
+          className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-white/70 opacity-100"
           aria-label="حذف"
         >
           <Trash2 className="h-2.5 w-2.5" />
@@ -201,11 +234,3 @@ function LutTile({
   );
 }
 
-// Very cheap deterministic hue-rotate so thumbnails are visually distinguishable
-// before we generate real preview swatches (Wave C3).
-function hashHueFilter(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-  const deg = Math.abs(h) % 360;
-  return `hue-rotate(${deg}deg) saturate(1.1)`;
-}

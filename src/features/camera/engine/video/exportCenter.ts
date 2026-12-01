@@ -5,6 +5,8 @@
 // path where supported, otherwise remuxes the original blob.
 import { getCaptureQueue, type Job } from "../export/CaptureQueue";
 import { formatFilename } from "../export/encoders";
+import { exportFile, safeExportName } from "../export/exportFile";
+import { saveMedia } from "@/features/platform/native";
 import type { VideoCodec, VideoContainer } from "./types";
 
 export type ExportSettings = {
@@ -40,35 +42,27 @@ export type ExportRequest = {
 export function enqueueExport(req: ExportRequest): Job {
   const q = getCaptureQueue();
   const date = new Date().toISOString().slice(0, 10);
-  const name = formatFilename(req.settings.filenameTemplate, { date, id: req.clipId.slice(0, 8) });
+  const name = safeExportName(formatFilename(req.settings.filenameTemplate, { date, id: req.clipId.slice(0, 8) }));
   return q.enqueue({
     kind: "export",
     priority: 5,
-    label: `${name}.${req.settings.container}`,
+    label: `${name} · original container`,
     maxAttempts: 2,
     meta: { captureId: req.clipId },
-    run: async (report, signal) => {
-      // MVP: stream-copy the source blob. WebCodecs re-encode is a future
-      // plug-in; the queue + settings surface is production-ready today.
-      const total = req.sourceBlob.size;
-      const chunkSize = 1 << 20;
-      const parts: BlobPart[] = [];
-      let read = 0;
-      const reader = req.sourceBlob.stream().getReader();
-      while (true) {
-        if (signal.aborted) throw new Error("aborted");
-        const { value, done } = await reader.read();
-        if (done) break;
-        parts.push(value);
-        read += value.byteLength;
-        report(Math.min(0.95, read / total));
-        if (chunkSize > total) break;
-      }
-      const out = new Blob(parts, { type: `video/${req.settings.container}` });
-      const url = URL.createObjectURL(out);
-      const a = document.createElement("a");
-      a.href = url; a.download = `${name}.${req.settings.container}`; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    run: async (report, signal, beginCommit) => {
+      if (signal.aborted) throw new Error("cancelled");
+      const source = req.sourceBlob;
+      const actual = exportFile(source.type, false);
+      if (!source.size) throw new Error("ملف فيديو فارغ");
+      if (actual.extension !== req.settings.container)
+        throw new Error("تحويل حاوية الفيديو غير متاح؛ اختر الصيغة الأصلية");
+      if (req.settings.resolution || req.settings.fps || req.settings.hdr || req.settings.watermark)
+        throw new Error("إعادة ترميز الفيديو والعلامة المائية غير متاحة في مسار النسخ الأصلي");
+      // Stream-copy unchanged bytes via the existing local/native save path.
+      report(0.5);
+      beginCommit();
+      const result = await saveMedia({ blob: source, fileName: `${name}.${actual.extension}`, mimeType: actual.mime });
+      if (!result.ok) throw new Error(result.error || "تعذر تصدير الفيديو");
       report(1);
     },
   });

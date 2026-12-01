@@ -1,6 +1,7 @@
 import { Video, Maximize2, Mic, MicOff } from "lucide-react";
 import { FloatingPanel, PanelChip, PanelSection, PanelToggle } from "../shell/FloatingPanel";
 import { BITRATE_OPTIONS, FPS_OPTIONS, RATIOS, RESOLUTIONS } from "../../constants/specs";
+import { normalizeAudioMode } from "../../engine/video/audio/recordingAudio";
 import type { Settings } from "../../hooks/useSettingsStore";
 
 type Props = {
@@ -55,8 +56,15 @@ export function VideoPanel(p: Props) {
         <div className="space-y-2">
           <PanelToggle label="الميكروفون" icon={p.settings.micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
             value={p.settings.micOn} onChange={(v) => p.update("micOn", v)} />
+          {p.settings.micOn && <div className="space-y-2">
+            <p className="text-xs text-white/70">صوت التسجيل (WebView)</p>
+            <div className="flex flex-wrap gap-1.5">
+              {([{id:"raw",label:"خام"},{id:"speech",label:"كلام"},{id:"wind",label:"خفض الترددات المنخفضة"}] as const).map(a => <PanelChip key={a.id} active={normalizeAudioMode(p.settings.recordingAudio) === a.id} onClick={() => p.update("recordingAudio",a.id)}>{a.label}</PanelChip>)}
+            </div>
+            <p className="text-[10px] text-white/50">الخام يحافظ على مسار الميكروفون؛ الكلام والرياح يستخدمان مرشحًا وضاغطًا، وقد يضيفان تأخيرًا. لا ينطبقان على CameraX الأصلي.</p>
+          </div>}
           <PanelToggle label="مراقبة مستوى الصوت" value={p.settings.audioMonitor} onChange={(v) => p.update("audioMonitor", v)} />
-          <PanelToggle label="تثبيت الصورة" value={p.settings.stabilization} onChange={(v) => p.update("stabilization", v)} />
+          <PanelToggle label="تفضيل التثبيت (غير مؤكد في WebView)" value={p.settings.stabilization} onChange={(v) => p.update("stabilization", v)} />
         </div>
       </PanelSection>
     </FloatingPanel>

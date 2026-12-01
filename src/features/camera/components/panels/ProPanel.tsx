@@ -12,6 +12,10 @@ type Props = {
   update: <K extends keyof Settings>(k: K, v: Settings[K]) => void;
   caps: DeviceCapabilities;
   onClose: () => void;
+  onNativePhoto?: () => void;
+  onNativeVideo?: () => void;
+  onNativeRaw?: () => void;
+  onNativeLut?: () => void;
 };
 
 export function ProPanel(p: Props) {
@@ -45,6 +49,30 @@ export function ProPanel(p: Props) {
         </div>
       </PanelSection>
 
+      {p.onNativePhoto && (
+        <PanelSection title="CameraX · محرك أصلي تجريبي">
+          <button type="button" onClick={p.onNativePhoto} className="w-full rounded-xl bg-primary p-3 text-sm font-bold text-primary-foreground">فتح التصوير الأصلي</button>
+          <p className="mt-2 text-xs text-white/60">صور JPEG في معرض الهاتف، دون فلاتر WebView.</p>
+        </PanelSection>
+      )}
+      {p.onNativeLut && (
+        <PanelSection title="LUT · نسخة JPEG معالجة">
+          <button type="button" onClick={p.onNativeLut} className="w-full rounded-xl border border-white/20 p-3 text-sm font-bold">التصوير مع LUT المختار</button>
+          <p className="mt-2 text-xs text-white/60">حفظ الأصل ونسخة SDR معالجة بعد الالتقاط، Android 10+، حتى 8MP للنسخة المعالجة.</p>
+        </PanelSection>
+      )}
+      {p.onNativeVideo && (
+        <PanelSection title="CameraX · فيديو أصلي تجريبي">
+          <button type="button" onClick={p.onNativeVideo} className="w-full rounded-xl border border-white/20 p-3 text-sm font-bold">فتح تسجيل الفيديو الأصلي</button>
+          <p className="mt-2 text-xs text-white/60">حفظ مباشر MP4 في معرض الهاتف مع صوت اختياري، دون الفلاتر السينمائية.</p>
+        </PanelSection>
+      )}
+      {p.onNativeRaw && (
+        <PanelSection title="RAW · DNG تجريبي">
+          <button type="button" onClick={p.onNativeRaw} className="w-full rounded-xl border border-white/20 p-3 text-sm font-bold">فتح التصوير الخام</button>
+          <p className="mt-2 text-xs text-white/60">ملفات DNG من الحساس على الكاميرات المدعومة فقط، دون الفلاتر.</p>
+        </PanelSection>
+      )}
       <HardwareInventory />
       <PanelSection title="أدوات الرؤية الاحترافية">
         <div className="space-y-2">

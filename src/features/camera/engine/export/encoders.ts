@@ -1,6 +1,5 @@
 // Wave C2 — Format encoders.
-// Canvas → Blob for still images. HEIF/AVIF are attempted via canvas.toBlob
-// and fall back to WebP when unsupported.
+// Canvas → Blob. Never silently return a different container.
 
 export type ImageFormat = "jpeg" | "png" | "webp" | "heif" | "avif";
 export type VideoFormat = "mp4" | "webm" | "mov";
@@ -24,20 +23,16 @@ export async function encodeCanvas(source: HTMLCanvasElement | ImageBitmap, opts
     const s = opts.maxWidth / w; w = opts.maxWidth; h = Math.round(h * s);
   }
   canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) { canvas.width = canvas.height = 1; throw new Error("Canvas unavailable"); }
   ctx.drawImage(source as CanvasImageSource, 0, 0, w, h);
 
-  let mime = MIME[opts.format];
-  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, mime, opts.quality ?? 0.92));
-  if (blob && blob.type === mime) return blob;
-  // Fallback to WebP → JPEG
-  if (opts.format === "heif" || opts.format === "avif") {
-    const alt = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/webp", opts.quality ?? 0.92));
-    if (alt) return alt;
-  }
-  const jpg = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", opts.quality ?? 0.92));
-  if (!jpg) throw new Error("encode failed");
-  return jpg;
+  const mime = MIME[opts.format];
+  try {
+    const blob = await new Promise<Blob | null>(res => canvas.toBlob(res, mime, opts.quality ?? 0.92));
+    if (!blob || !blob.size || blob.type !== mime) throw new Error("صيغة الصورة المختارة غير مدعومة على هذا الجهاز");
+    return blob;
+  } finally { canvas.width = canvas.height = 1; }
 }
 
 export function formatFilename(template: string, ctx: Record<string, string | number>): string {

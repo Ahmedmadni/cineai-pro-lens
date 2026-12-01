@@ -26,6 +26,7 @@ class MainActivity : BridgeActivity() {
         // Register native bridge plugins BEFORE super.onCreate().
         registerPlugin(MediaStorePlugin::class.java)
         registerPlugin(CameraHardwarePlugin::class.java)
+        registerPlugin(NativePhotoPlugin::class.java)
         super.onCreate(savedInstanceState)
 
         configureImmersive()

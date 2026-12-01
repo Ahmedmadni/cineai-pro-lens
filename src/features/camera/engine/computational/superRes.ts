@@ -1,79 +1,80 @@
-// Milestone 3 — Multi-frame super-resolution.
-// Uses sub-pixel jitter across the burst to reconstruct a higher-res image
-// via drizzle-style accumulation, then sharpens.
-import { alignBurst, canvasToBlob, newCanvas } from "./fusion";
+// Aligned SDR fusion followed by bounded interpolation; not true sensor super-resolution.
+import { alignBurst, canvasToBlob, meanFuse, newCanvas } from "./fusion";
 import { sharpen } from "./sharpen";
 import { denoise } from "./denoise";
 import { applyImageScience } from "../imageScience";
+import { upscaleDimensions } from "./detailMath";
 import type { Burst, FusionOptions, FusionResult } from "./types";
 
 export async function fuseSuperRes(
   burst: Burst,
   opts: FusionOptions = { mode: "super-res", scale: 2 },
 ): Promise<FusionResult> {
+  if (!burst.frames.length) throw new Error("Empty burst");
   const t0 = performance.now();
   const stages: Record<string, number> = {};
-  const scale = opts.scale ?? 2;
-  const outW = burst.width * scale;
-  const outH = burst.height * scale;
-
-  opts.onProgress?.(0.05, "align");
-  let s = performance.now();
-  const offsets = alignBurst(burst);
-  stages.align = performance.now() - s;
-
-  opts.onProgress?.(0.3, "upscale");
-  s = performance.now();
-  const canvas = newCanvas(outW, outH);
-  const ctx = canvas.getContext("2d")!;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  // Draw first frame as base
-  ctx.drawImage(burst.frames[0].bitmap as CanvasImageSource, 0, 0, outW, outH);
-  // Blend subsequent frames with sub-pixel offsets for texture recovery
-  ctx.globalAlpha = 1 / burst.frames.length;
-  for (let i = 1; i < burst.frames.length; i++) {
-    const off = offsets[i];
-    ctx.drawImage(
-      burst.frames[i].bitmap as CanvasImageSource,
-      off.dx * scale, off.dy * scale, outW, outH,
-    );
-  }
-  ctx.globalAlpha = 1;
-  stages.upscale = performance.now() - s;
-
-  opts.onProgress?.(0.7, "denoise");
-  s = performance.now();
-  let img = ctx.getImageData(0, 0, outW, outH);
-  img = denoise(img, 0.35);
-  stages.denoise = performance.now() - s;
-
-  opts.onProgress?.(0.85, "sharpen");
-  s = performance.now();
-  img = sharpen(img, 0.75);
-  stages.sharpen = performance.now() - s;
-
-  // Image Science Engine — phases 3..10.
-  s = performance.now();
-  const science = applyImageScience(img, {
-    strength: opts.strength ?? 0.7,
-    onProgress: (p) => opts.onProgress?.(0.9 + 0.09 * p, "science"),
-    signal: opts.signal,
-  });
-  img = science.image;
-  stages.science = performance.now() - s;
-
-  ctx.putImageData(img, 0, 0);
-  const blob = await canvasToBlob(canvas);
-  opts.onProgress?.(1, "done");
-  return {
-    canvas, blob,
-    metadata: {
-      mode: "super-res",
-      frameCount: burst.frames.length,
-      totalMs: performance.now() - t0,
-      stages,
-      alignment: { maxOffsetPx: 0, rejected: 0 },
-    },
+  const check = () => {
+    if (opts.signal?.aborted || document.hidden) throw new DOMException("aborted", "AbortError");
   };
+  const [outW,outH] = upscaleDimensions(burst.width, burst.height, opts.scale ?? 2);
+  const working = newCanvas(burst.width, burst.height);
+  let output: HTMLCanvasElement | null = null;
+  let success = false;
+  try {
+    check();
+    opts.onProgress?.(0.05, "align");
+    let s = performance.now();
+    const offsets = alignBurst(burst);
+    // Never force a poorly matched frame into an upscale. Reference remains available.
+    const indices = offsets.flatMap((off,i) => i === 0 || (off.err <= 0.55 &&
+      Math.hypot(off.dx,off.dy) <= Math.max(burst.width,burst.height)*0.06) ? [i] : []);
+    const acceptedOffsets = indices.map(i => offsets[i]);
+    const accepted = { ...burst, frames: indices.map(i => burst.frames[i]) };
+    stages.align = performance.now() - s;
+    check();
+    opts.onProgress?.(0.3,"fuse");
+    s = performance.now();
+    let img = meanFuse(accepted, acceptedOffsets, () => 1, opts.deghost === false ? 0 : 0.18);
+    stages.fuse = performance.now()-s;
+    check();
+    opts.onProgress?.(0.55,"denoise");
+    s = performance.now();
+    img = denoise(img,0.3);
+    const science = applyImageScience(img, {
+      strength: opts.strength ?? 0.7,
+      onProgress: p => opts.onProgress?.(0.6+0.25*p,"science"),
+      signal: opts.signal,
+    });
+    img = opts.sharpen === false ? science.image : sharpen(science.image,0.45);
+    stages.science = performance.now()-s;
+    check();
+    const ctx = working.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+    ctx.putImageData(img,0,0);
+    output = newCanvas(outW,outH);
+    const target = output.getContext("2d");
+    if (!target) throw new Error("Canvas unavailable");
+    target.imageSmoothingEnabled = true;
+    target.imageSmoothingQuality = "high";
+    target.drawImage(working,0,0,outW,outH);
+    opts.onProgress?.(0.95,"encode");
+    const blob = await canvasToBlob(output);
+    check();
+    success = true;
+    opts.onProgress?.(1,"done");
+    return {
+      canvas: output, blob,
+      metadata: {
+        mode: "super-res", frameCount: burst.frames.length, totalMs: performance.now()-t0, stages,
+        alignment: {
+          maxOffsetPx: Math.max(...acceptedOffsets.map(o => Math.hypot(o.dx,o.dy))),
+          rejected: burst.frames.length-indices.length,
+        },
+        aiModules: ["aligned-sdr-fusion","bounded-interpolation"],
+      },
+    };
+  } finally {
+    working.width = working.height = 1;
+    if (!success && output) output.width = output.height = 1;
+  }
 }
