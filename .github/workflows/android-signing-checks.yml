@@ -1,0 +1,34 @@
+name: Android signing fixture checks
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/AndroidReleaseSigning.java'
+      - 'scripts/test-android-release-signing.sh'
+      - '.github/workflows/android-signing-checks.yml'
+      - '.github/workflows/android-signed-release.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/AndroidReleaseSigning.java'
+      - 'scripts/test-android-release-signing.sh'
+      - '.github/workflows/android-signing-checks.yml'
+      - '.github/workflows/android-signed-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixture-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: bash scripts/test-android-release-signing.sh
