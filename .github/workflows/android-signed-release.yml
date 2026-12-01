@@ -1,0 +1,84 @@
+name: Build signed Android release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-signed-release
+  cancel-in-progress: false
+
+jobs:
+  signed:
+    # Never expose release secrets to pull requests or arbitrary branches.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: android-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Install and test
+        run: |
+          bun install --frozen-lockfile
+          bunx vitest run --config vitest.config.ts
+          bun run android:sync
+      - name: Prepare signing configuration
+        env:
+          CINEAI_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CINEAI_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          CINEAI_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CINEAI_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          java scripts/AndroidReleaseSigning.java prepare "$RUNNER_TEMP/cineai-release.keystore" android/keystore.properties
+      - name: Assemble signed release
+        working-directory: android
+        run: bash ./gradlew :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease --no-daemon
+      - name: Verify production package and signatures
+        env:
+          EXPECTED_CERT: ${{ vars.ANDROID_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          test -s "$apk"
+          test -s "$aab"
+          cert="$(printf '%s' "$EXPECTED_CERT" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [[ "$cert" =~ ^[a-f0-9]{64}$ ]] || { echo "Configure ANDROID_SIGNER_SHA256"; exit 1; }
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/cineai-signature.txt"
+          test "$(grep -c 'certificate SHA-256 digest:' "$RUNNER_TEMP/cineai-signature.txt")" -eq 1
+          grep -Fx "Signer #1 certificate SHA-256 digest: $cert" "$RUNNER_TEMP/cineai-signature.txt"
+          java scripts/AndroidReleaseSigning.java verify-bundle "$aab" "$cert"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/cineai-release-badging.txt"
+          grep -F "package: name='com.cineai.camerapro'" "$RUNNER_TEMP/cineai-release-badging.txt"
+          grep -F "sdkVersion:'24'" "$RUNNER_TEMP/cineai-release-badging.txt"
+          grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/cineai-release-badging.txt"
+          if grep -Fq "application-debuggable" "$RUNNER_TEMP/cineai-release-badging.txt"; then exit 1; fi
+      - name: Remove signing material
+        if: always()
+        run: rm -f -- android/keystore.properties "$RUNNER_TEMP/cineai-release.keystore"
+      - name: Upload verified signed APK and AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: cineai-signed-release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
