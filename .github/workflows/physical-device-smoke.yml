@@ -1,0 +1,31 @@
+name: Physical device smoke script regression
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/physical-device-smoke.sh'
+      - 'scripts/test-physical-device-smoke.sh'
+      - '.github/workflows/physical-device-smoke.yml'
+  pull_request:
+    paths:
+      - 'scripts/physical-device-smoke.sh'
+      - 'scripts/test-physical-device-smoke.sh'
+      - '.github/workflows/physical-device-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mocked-adb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check script syntax
+        run: |
+          bash -n scripts/physical-device-smoke.sh
+          bash -n scripts/test-physical-device-smoke.sh
+      - name: Run mocked ADB regression cases
+        run: bash scripts/test-physical-device-smoke.sh
