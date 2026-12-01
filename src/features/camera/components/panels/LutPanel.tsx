@@ -7,6 +7,7 @@ import { useLuts } from "../../engine/lut/useLuts";
 import { LUT_CATEGORIES, type LutCategory } from "../../engine/lut/presets";
 import type { Lut, LutBlendMode } from "../../engine/lut/types";
 import { lutSwatch } from "../../engine/lut/swatch";
+import type { ThreeDlDepth } from "../../engine/lut/parse3dl";
 
 type Props = {
   orientation: "portrait" | "landscape";
@@ -29,6 +30,7 @@ export function LutPanel(p: Props) {
   const [cat, setCat] = useState<LutCategory>("all");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [depth, setDepth] = useState<ThreeDlDepth | undefined>();
   const importing = useRef(false);
   const [notice, setNotice] = useState<{ imported: number; failures: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -53,7 +55,7 @@ export function LutPanel(p: Props) {
     const failures: string[] = [];
     try {
       for (const f of selected) {
-        try { await importFile(f); imported++; }
+        try { await importFile(f, undefined, depth); imported++; }
         catch (e) { failures.push(`${f.name}: ${e instanceof Error ? e.message : "تعذر الاستيراد"}`); }
       }
       setNotice({ imported, failures });
@@ -98,6 +100,12 @@ export function LutPanel(p: Props) {
         </button>
       </div>
 
+      <PanelSection title="عمق خرج 3DL (قبل الاستيراد)">
+        <div className="flex flex-wrap gap-1.5">
+          {([8,10,12,16] as const).map(d=><PanelChip key={d} active={depth===d} onClick={()=>{if(!busy)setDepth(d)}}>{d} bit</PanelChip>)}
+        </div>
+        <p className="mt-1 text-[10px] text-white/60">اختر عمق الخرج من مصدر الملف. يدعم 3DL ذو الشبكة المنتظمة وترتيب Autodesk؛ لا يتأثر CUBE بهذا الخيار.</p>
+      </PanelSection>
       {notice && (
         <div role={notice.failures.length ? "alert" : "status"} className="mb-3 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-white/85">
           {notice.imported > 0 && <p>تم حفظ {notice.imported} ملف LUT.</p>}
