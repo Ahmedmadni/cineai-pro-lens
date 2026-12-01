@@ -1,3 +1,4 @@
+import { packNativeLut } from "@/features/platform/native/camera/nativeLut";
 import { openNativePhoto, supportsNativePhoto } from "@/features/platform/native/camera/nativePhoto";
 import { usePersistentCaptures } from "./engine/gallery/usePersistentCaptures";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -9,7 +10,6 @@ import { useCapture } from "./hooks/useCapture";
 import { createFilteredStream } from "./engine/video/filteredStream";
 import { videoFormat } from "./engine/video/videoFormat";
 import { useRecorder } from "./hooks/useRecorder";
-import { useAudioMeter } from "./hooks/useAudioMeter";
 import { useHistogram } from "./hooks/useHistogram";
 import { useOrientation } from "./hooks/useOrientation";
 import { useQrScanner } from "./hooks/useQrScanner";
@@ -24,6 +24,7 @@ import { getMode } from "./constants/modes";
 import { TIMER_OPTIONS } from "./constants/specs";
 import { getParamsFor } from "./engine/filters/presets";
 import { useFilterEngine } from "./engine/filters/useFilterEngine";
+import { gradeStill } from "./engine/filters/gradeStill";
 import { useCameraGestures } from "./hooks/useCameraGestures";
 import { useComputationalCapture, type ComputationalMode } from "./hooks/useComputationalCapture";
 import { useHaptics } from "./hooks/useHaptics";
@@ -148,16 +149,6 @@ export function CameraScreen() {
     void pluginRegistry.notifyCapture(c);
   }, [addCapture]);
 
-  const { snap, burst, startTimelapse, hdr, longExposure } = useCapture({
-    videoRef,
-    filterCss,
-    filterName: filterDef.name,
-    mirror: settings.mirror,
-    facing,
-    mode: settings.mode,
-    onCapture,
-  });
-
   const computational = useComputationalCapture({ videoRef, onCapture });
   const { get: getLut } = useLuts();
   const activeLut = getLut(settings.lutId);
@@ -173,8 +164,10 @@ export function CameraScreen() {
     recordingError,
     dismissRecordingError,
     recordingMime,
+    metrics: recordingMetrics,
   } = useRecorder({
     streamRef,
+    audioMode: settings.recordingAudio,
     bitrate: settings.bitrate,
     filterName: filterDef.name,
     mode: settings.mode,
@@ -194,11 +187,12 @@ export function CameraScreen() {
     onCapture,
   });
 
-  const audioLevel = useAudioMeter(streamRef.current, settings.audioMonitor && isVideo);
+
 
   // Milestone 4 — Video pipeline, pro audio engine, wake lock, media session.
   const videoPipeline = useVideoPipeline();
   const audioEngine = useAudioEngine(streamRef.current, isVideo && settings.micOn && ready);
+  const audioLevel = settings.audioMonitor ? audioEngine.meter.rms : 0;
   useWakeLock(recording);
   useMediaSession({
     recording,
@@ -241,6 +235,19 @@ export function CameraScreen() {
     onFrame: ({ frameMs }) => perfMonitor.push({ frameMs, gpuMs: frameMs, renderMs: frameMs }),
   });
   const useGpuFilter = settings.useFilterEngine && filterEngine.supported && ready;
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const { snap, burst, startTimelapse, hdr, longExposure } = useCapture({
+    videoRef, filterCss,
+    filterName: [filterDef.name, activeLut?.name].filter(Boolean).join(" + "),
+    mirror: settings.mirror, facing, mode: settings.mode, onCapture,
+    gpuCapture: settings.useFilterEngine || activeLut ? filterEngine.capture : undefined,
+    gradeStill: settings.useFilterEngine || activeLut ? source => gradeStill(source, {
+      params: filterParams, mirror: false, split: { enabled: false, fraction: 0.5 },
+      lut: { enabled: !!activeLut, lut: activeLut, intensity: settings.lutIntensity, blend: settings.lutBlend },
+      colorSpace: settings.colorSpace,
+    }) : undefined,
+    onError: setCaptureError,
+  });
 
   // Wave B: recording metrics + scene assistant
   const storage = useStorageBattery(recording, elapsed, effectiveFps);
@@ -319,6 +326,11 @@ export function CameraScreen() {
       return;
     }
     const runCapture = async () => {
+      setCaptureError(null);
+      if (activeLut && !settings.useFilterEngine) {
+        setCaptureError("فعّل محرك الرسوميات لتطبيق LUT");
+        return;
+      }
       setFlashOverlay(true);
       setTimeout(() => setFlashOverlay(false), 150);
       setBusy(true);
@@ -384,6 +396,7 @@ export function CameraScreen() {
     stopRec,
     settings,
     modeDef,
+    activeLut,
     burst,
     hdr,
     longExposure,
@@ -394,14 +407,16 @@ export function CameraScreen() {
 
   const nativeOpening = useRef(false);
   const [nativePhotoError, setNativePhotoError] = useState<string | null>(null);
-  const launchNativePhoto = async () => {
-    if (nativeOpening.current || recording || busy || isVideo) return;
+  const launchNativePhoto = async (video = false, raw = false, grade = false) => {
+    if (nativeOpening.current || recording || busy || computational.busy || (isVideo && !video)) return;
     nativeOpening.current = true;
     setNativePhotoError(null);
     setActiveTool(null);
     try {
+      const lut = grade && activeLut ? packNativeLut(activeLut, settings.lutIntensity, settings.lutBlend) : undefined;
+      if (grade && !lut) throw new Error("اختر LUT أولًا");
       await suspendPreview();
-      await openNativePhoto(facing === "user");
+      await openNativePhoto(facing === "user", video, raw, lut);
     } catch (e) {
       setNativePhotoError(e instanceof Error ? e.message : "تعذر فتح التصوير الأصلي");
     } finally {
@@ -737,6 +752,9 @@ export function CameraScreen() {
             <button type="button" className="shrink-0 text-primary" onClick={dismissRecordingError}>إغلاق</button>
           </div>
         )}
+        {captureError && (
+          <div role="alert" className="absolute inset-x-4 top-20 z-[60] rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl" onClick={() => setCaptureError(null)}>{captureError}</div>
+        )}
         {galleryError && (
           <div role="alert" className="absolute inset-x-4 top-36 z-[60] flex items-center justify-between gap-3 rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl">
             <span>{galleryError}</span>
@@ -815,10 +833,10 @@ export function CameraScreen() {
               <CinematicHUD
                 elapsed={elapsed}
                 paused={paused}
-                fps={effectiveFps}
-                bitrate={settings.bitrate}
+                fps={recordingMetrics?.fps ?? 0}
+                bitrate={recordingMetrics?.encoderBitrate ?? 0}
                 codec={recordingMime.split(";")[0].replace("video/", "") || "—"}
-                resolution={settings.resolution}
+                resolution={recordingMetrics?.width && recordingMetrics.height ? `${recordingMetrics.width}×${recordingMetrics.height}` : "—"}
                 meter={audioEngine.meter}
                 storageGB={storage.storageGB}
                 batteryPct={storage.batteryPct}
@@ -1037,6 +1055,7 @@ export function CameraScreen() {
       {activeTool === "video" && (
         <VideoStudioPanel
           orientation={orientation}
+          onNativeVideo={supportsNativePhoto() && !recording && !busy && !computational.busy ? () => void launchNativePhoto(true) : undefined}
           onPresetApplied={(fps, bitrate) => {
             update("fps", fps);
             update("bitrate", bitrate);
@@ -1078,6 +1097,9 @@ export function CameraScreen() {
       {activeTool === "pro" && (
         <ProPanel
           onNativePhoto={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto() : undefined}
+          onNativeLut={supportsNativePhoto() && !!activeLut && !recording && !busy && !isVideo ? () => void launchNativePhoto(false, false, true) : undefined}
+          onNativeVideo={supportsNativePhoto() && !recording && !busy && !computational.busy ? () => void launchNativePhoto(true) : undefined}
+          onNativeRaw={supportsNativePhoto() && !recording && !busy && !isVideo ? () => void launchNativePhoto(false, true) : undefined}
           orientation={orientation}
           settings={settings}
           update={update}
