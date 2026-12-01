@@ -30,9 +30,10 @@ type Props = {
   orientation: "portrait" | "landscape";
   onClose: () => void;
   onPresetApplied?: (fps: number, bitrate: number) => void;
+  onNativeVideo?: () => void;
 };
 
-export function VideoStudioPanel({ orientation, onClose, onPresetApplied }: Props) {
+export function VideoStudioPanel({ orientation, onClose, onPresetApplied, onNativeVideo }: Props) {
   const { state, applyPreset, setStabilization } = useVideoPipeline();
 
   return (
@@ -57,7 +58,9 @@ export function VideoStudioPanel({ orientation, onClose, onPresetApplied }: Prop
         </div>
       </PanelSection>
 
-      <PanelSection title="التثبيت">
+      <PanelSection title="التثبيت الإلكتروني EIS">
+        <p className="mb-2 text-xs text-white/70">خيارات WebView التالية تفضيلات وصفية فقط؛ لا تثبت تطبيق تثبيت فعلي على الفيديو.</p>
+        {onNativeVideo && <button type="button" onClick={onNativeVideo} className="mb-2 w-full rounded-xl border border-white/20 p-3 text-sm font-bold">فتح تصوير CameraX للتحقق من دعم EIS</button>}
         <div className="flex flex-wrap gap-1.5">
           {(Object.values(STABILIZATION_MODES)).map((s) => (
             <PanelChip
@@ -72,22 +75,18 @@ export function VideoStudioPanel({ orientation, onClose, onPresetApplied }: Prop
         <p className="mt-1 text-[10px] text-white/50">{STABILIZATION_MODES[state.stabilization].description}</p>
       </PanelSection>
 
-      <PanelSection title="ملف الألوان">
+      <PanelSection title="ملف الألوان (وصف الإعداد المسبق)">
         <div className="flex flex-wrap gap-1.5">
           {COLOR_PROFILES.map((c) => (
-            <PanelChip key={c.id} active={state.colorProfile === c.id} onClick={() => { /* preset drives color profile */ }}>
-              {c.label}
-            </PanelChip>
+            <span key={c.id} className={`rounded-full border px-3 py-1.5 text-xs ${state.colorProfile === c.id ? "border-primary text-primary" : "border-white/10 text-white/40"}`}>{c.label}</span>
           ))}
         </div>
       </PanelSection>
 
-      <PanelSection title="ملف الصوت">
+      <PanelSection title="ملف الصوت (وصف الإعداد المسبق)">
         <div className="flex flex-wrap gap-1.5">
           {AUDIO_PROFILES.map((a) => (
-            <PanelChip key={a.id} active={state.audioProfile === a.id} onClick={() => { /* preset drives */ }}>
-              {a.label}
-            </PanelChip>
+            <span key={a.id} className={`rounded-full border px-3 py-1.5 text-xs ${state.audioProfile === a.id ? "border-primary text-primary" : "border-white/10 text-white/40"}`}>{a.label}</span>
           ))}
         </div>
       </PanelSection>

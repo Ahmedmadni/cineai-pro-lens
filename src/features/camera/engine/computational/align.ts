@@ -23,24 +23,36 @@ function toLumaProjections(f: Frame): { rows: Float32Array; cols: Float32Array; 
       rows[y] += l; cols[x] += l;
     }
   }
+  c.width = c.height = 1;
   return { rows, cols, w, h };
 }
 
-function bestShift(a: Float32Array, b: Float32Array, maxShift: number): number {
-  let best = 0, bestErr = Infinity;
-  for (let s = -maxShift; s <= maxShift; s++) {
-    let err = 0, n = 0;
+/** Search a moving projection using normalized correlation, not raw brightness error.
+ * Return the DRAW offset: if a feature moved right, the frame must move left.
+ * Flat or ambiguous projections do not justify a nonzero translation.
+ */
+export function projectionOffset(a: Float32Array, b: Float32Array, maxShift: number): { shift: number; err: number } {
+  if (a.length !== b.length || a.length < 4) return { shift: 0, err: 1 };
+  const limit = Math.min(Math.max(0, Math.floor(maxShift)), Math.floor(a.length / 4));
+  let best = 0, bestScore = -Infinity, bestCorrelation = 0;
+  for (let s = -limit; s <= limit; s++) {
+    let sa = 0, sb = 0, aa = 0, bb = 0, ab = 0, n = 0;
     for (let i = 0; i < a.length; i++) {
       const j = i + s;
       if (j < 0 || j >= b.length) continue;
-      const d = a[i] - b[j];
-      err += d * d; n++;
+      const x = a[i], y = b[j];
+      sa += x; sb += y; aa += x*x; bb += y*y; ab += x*y; n++;
     }
-    if (n === 0) continue;
-    err /= n;
-    if (err < bestErr) { bestErr = err; best = s; }
+    const va = aa-sa*sa/n, vb = bb-sb*sb/n;
+    if (va <= 1e-6 || vb <= 1e-6) continue;
+    const correlation = Math.max(-1, Math.min(1, (ab-sa*sb/n)/Math.sqrt(va*vb)));
+    const score = correlation - 0.002*Math.abs(s);
+    if (score > bestScore + 1e-8 || (Math.abs(score-bestScore) <= 1e-8 && Math.abs(s) < Math.abs(best))) {
+      best = s; bestScore = score; bestCorrelation = correlation;
+    }
   }
-  return best;
+  if (!Number.isFinite(bestScore) || bestCorrelation < 0.35) return { shift: 0, err: 1 };
+  return { shift: best === 0 ? 0 : -best, err: 1-bestCorrelation };
 }
 
 export type Offset = { dx: number; dy: number; err: number };
@@ -54,9 +66,11 @@ export function estimateOffsets(frames: Frame[]): Offset[] {
   const out: Offset[] = [{ dx: 0, dy: 0, err: 0 }];
   for (let i = 1; i < frames.length; i++) {
     const p = toLumaProjections(frames[i]);
-    const dx = Math.round(bestShift(ref.cols, p.cols, maxShift) * scaleX);
-    const dy = Math.round(bestShift(ref.rows, p.rows, maxShift) * scaleY);
-    out.push({ dx, dy, err: 0 });
+    const x = projectionOffset(ref.cols, p.cols, maxShift);
+    const y = projectionOffset(ref.rows, p.rows, maxShift);
+    const dx = Math.round(x.shift * scaleX);
+    const dy = Math.round(y.shift * scaleY);
+    out.push({ dx, dy, err: (x.err + y.err) / 2 });
   }
   return out;
 }

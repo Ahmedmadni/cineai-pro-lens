@@ -1,7 +1,8 @@
+import { clearRecovery, listRecovery, matchesRecoveryFile } from "../video/recoveryJournal";
 import { readRecordingFile, removeRecordingFile } from "../video/diskRecording";
 import type { Capture } from "../../types";
 
-export type StoredCapture = Omit<Capture, "url" | "blob"> & { blob?: Blob; mime?: string };
+export type StoredCapture = Omit<Capture, "url" | "blob"> & { blob?: Blob; mime?: string; bytes?: number };
 const DATABASE = "cineai-captures";
 const STORE = "captures";
 
@@ -9,7 +10,7 @@ export function toStoredCapture(capture: Capture): StoredCapture {
   const { url: _url, ...record } = capture;
   if (record.localFile) {
     const { blob, ...metadata } = record;
-    return { ...metadata, mime: blob.type };
+    return { ...metadata, mime: blob.type, bytes: blob.size };
   }
   return record;
 }
@@ -55,16 +56,36 @@ export const captureRepository = {
   async list(): Promise<Array<Omit<Capture, "url">>> {
     const records = await transact<StoredCapture[]>("readonly", store => store.getAll());
     const result: Array<Omit<Capture, "url">> = [];
+    for (const entry of listRecovery()) {
+      const existing = records.find(record => record.id === entry.id || record.localFile === entry.localFile);
+      if (existing) {
+        if (existing.localFile === entry.localFile && (existing.bytes === undefined || existing.bytes === entry.bytes)) clearRecovery(entry.id);
+        continue;
+      }
+      try {
+        const blob = await readRecordingFile(entry.localFile, entry.mime);
+        if (!matchesRecoveryFile(entry, blob)) continue;
+        const record: StoredCapture = { ...entry, type: "video" };
+        await transact("readwrite", store => store.add(record));
+        records.push(record);
+        clearRecovery(entry.id);
+      } catch { /* preserve uncertain files and journals for later inspection */ }
+    }
     for (const record of records) {
       const blob = record.localFile ? await readRecordingFile(record.localFile, record.mime || "video/webm").catch(() => undefined) : record.blob;
-      if (blob?.size) result.push({ ...record, blob });
+      if (blob?.size && (record.bytes === undefined || record.bytes === blob.size)) result.push({ ...record, blob });
     }
     return result;
   },
-  save: (capture: Capture) => transact("readwrite", store => store.put(toStoredCapture(capture))),
+  async save(capture: Capture) {
+    const result = await transact("readwrite", store => store.put(toStoredCapture(capture)));
+    clearRecovery(capture.id);
+    return result;
+  },
   async remove(id: string) {
     const record = await transact<StoredCapture | undefined>("readonly", store => store.get(id));
     await transact("readwrite", store => store.delete(id));
+    clearRecovery(id);
     if (record?.localFile) await removeRecordingFile(record.localFile).catch(() => {});
   },
 };

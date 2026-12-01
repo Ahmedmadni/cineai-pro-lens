@@ -1,6 +1,9 @@
 package com.cineai.camerapro
 
 import android.Manifest
+import android.net.Uri
+import androidx.activity.OnBackPressedCallback
+import java.util.concurrent.Executors
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.widget.ScrollView
@@ -37,8 +40,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /** Opt-in native JPEG camera. No WebView stream or internet is used here. */
-@OptIn(ExperimentalCamera2Interop::class)
+@androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
 class NativePhotoActivity : AppCompatActivity() {
+    private var lut: NativeLut? = null
+    private val lutWorker = Executors.newSingleThreadExecutor()
     private lateinit var preview: PreviewView
     private lateinit var controller: LifecycleCameraController
     private lateinit var shutter: Button
@@ -79,12 +84,18 @@ class NativePhotoActivity : AppCompatActivity() {
     private var maxFocusDiopters = 0f
     private var supportedWhiteBalance = emptyList<Int>()
     private var capabilitiesCameraId: String? = null
+    private var resetAfterBackground = false
+    private var controlFault = false
     private data class SensorOverrides(val iso: Int? = null, val shutterNs: Long? = null, val focus: Float? = null, val wb: Int? = null)
     private var overrides = SensorOverrides()
     private data class CameraChoice(val id: String, val front: Boolean, val label: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val bytes = intent.getByteArrayExtra("lutBytes")
+        if (bytes != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            lut = runCatching { NativeLut(intent.getIntExtra("lutSize", 0), bytes, intent.getFloatExtra("lutIntensity", -1f), intent.getStringExtra("lutBlend") ?: "") }.getOrNull()
+        }
         front = if (savedInstanceState?.containsKey("front") == true) savedInstanceState.getBoolean("front") else intent.getBooleanExtra("front", false)
         selectedCameraId = savedInstanceState?.getString("cameraId")
         val root = LinearLayout(this).apply {
@@ -104,13 +115,16 @@ class NativePhotoActivity : AppCompatActivity() {
             setPadding(12, 12, 12, 12)
         }
         root.addView(status)
+        if (lut != null) root.addView(TextView(this).apply {
+            text = "LUT: " + (intent.getStringExtra("lutName") ?: "LUT") + " · نسخة معالجة بعد الالتقاط فقط"
+            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER; textSize = 12f
+        })
         preview = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FIT_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
-        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f))
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
-        val close = Button(this).apply { text = "رجوع"; setOnClickListener { finish() } }
+        val close = Button(this).apply { text = "رجوع"; setOnClickListener { requestClose() } }
         flip = Button(this).apply { text = "تبديل"; isEnabled = false; setOnClickListener { switchCamera() } }
         shutter = Button(this).apply { text = "التقاط"; isEnabled = false; setOnClickListener { takePhoto() } }
         for (button in listOf(close, shutter, flip)) controls.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -145,11 +159,12 @@ class NativePhotoActivity : AppCompatActivity() {
         adjustment.addView(lensInfoButton)
         adjustment.addView(lensInfoText)
         controls.addView(torch, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val tools = ScrollView(this).apply { isFillViewport = false; addView(adjustment) }
-        root.addView(tools, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(controls)
+        NativeCameraChrome.attach(root, preview, adjustment, controls, false)
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { requestClose() }
+        })
         controller = LifecycleCameraController(this).apply {
             setEnabledUseCases(androidx.camera.view.CameraController.IMAGE_CAPTURE)
             isTapToFocusEnabled = true
@@ -268,15 +283,17 @@ class NativePhotoActivity : AppCompatActivity() {
             preview.previewStreamState.observe(this) { state ->
                 val streaming = state == PreviewView.StreamState.STREAMING
                 val activeId = controller.cameraInfo?.let { runCatching { Camera2CameraInfo.from(it).cameraId }.getOrNull() }
-                controlsReady = streaming && (selectedCameraId == null || activeId == selectedCameraId)
-                shutter.isEnabled = controlsReady && !saving && !manualApplying
-                flip.isEnabled = controlsReady && !saving && !manualApplying && hasFront && hasBack
+                val facingMatches = controller.cameraInfo?.let { info ->
+                    runCatching { Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.LENS_FACING) }.getOrNull()
+                } == if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+                controlsReady = streaming && if (selectedCameraId != null) activeId == selectedCameraId else facingMatches
                 refreshControls()
-                if (controlsReady && !saving) {
+                if (controlsReady && !saving && !controlFault) {
                     loadManualCapabilities()
                     if (lensInfoVisible) updateLensInfo()
+                    if (resetAfterBackground) attemptBackgroundReset()
+                    else if (!manualApplying) status.text = "CameraX · اضغط للتركيز أو قرّب بإصبعين"
                 }
-                if (streaming && !saving) status.text = "CameraX · اضغط للتركيز أو قرّب بإصبعين"
             }
         } catch (e: Exception) {
             status.text = "تعذر تشغيل الكاميرا الأصلية. يمكنك الرجوع للمحرك السابق."
@@ -287,13 +304,21 @@ class NativePhotoActivity : AppCompatActivity() {
         }
     }
 
+    private fun attemptBackgroundReset() {
+        if (!resetAfterBackground || !controlsReady || saving || manualApplying || controlFault) return
+        resetAfterBackground = false
+        applyOverrides(SensorOverrides()) { ok ->
+            status.text = if (ok) "استؤنف التصوير بالإعدادات التلقائية" else "تعذر إعادة إعدادات الكاميرا؛ أعد فتح التصوير"
+        }
+    }
+
     private fun switchCamera() {
         if (!hasFront || !hasBack) return
         requestCameraSwitch(!front, null)
     }
 
     private fun requestCameraSwitch(nextFront: Boolean, nextId: String?) {
-        if (!bound || saving || !controlsReady || manualApplying) return
+        if (!bound || saving || !controlsReady || manualApplying || controlFault || resetAfterBackground) return
         if (overrides != SensorOverrides()) {
             applyOverrides(SensorOverrides()) { success ->
                 if (success) performCameraSwitch(nextFront, nextId)
@@ -303,7 +328,7 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     private fun performCameraSwitch(nextFront: Boolean, nextId: String?) {
-        if (!bound || saving || !controlsReady || manualApplying) return
+        if (!bound || saving || !controlsReady || manualApplying || controlFault || resetAfterBackground) return
         val oldFront = front
         val oldId = selectedCameraId
         capabilitiesCameraId = null
@@ -337,7 +362,7 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     private fun takePhoto() {
-        if (!bound || !controlsReady || saving || manualApplying || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
+        if (!bound || !controlsReady || saving || manualApplying || controlFault || resetAfterBackground || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
         saving = true
         shutter.isEnabled = false
         flip.isEnabled = false
@@ -353,7 +378,10 @@ class NativePhotoActivity : AppCompatActivity() {
         try {
             controller.takePicture(output, ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                    finishSave(if (result.savedUri != null) "تم الحفظ في معرض الهاتف" else "لم يُؤكد حفظ الصورة")
+                    val uri = result.savedUri
+                    val grade = lut
+                    if (uri != null && grade != null && !isDestroyed && !isFinishing) saveLutCopy(uri, grade)
+                    else finishSave(if (uri != null) "تم الحفظ في معرض الهاتف" else "لم يُؤكد حفظ الصورة")
                 }
                 override fun onError(exception: ImageCaptureException) {
                     finishSave("تعذر التقاط الصورة أو حفظها")
@@ -362,13 +390,30 @@ class NativePhotoActivity : AppCompatActivity() {
         } catch (e: Exception) { finishSave("تعذر التقاط الصورة") }
     }
 
+    private fun requestClose() {
+        if (saving) { status.text = "جارٍ إنهاء الحفظ؛ الأصل لا يتغير عند المعالجة"; return }
+        finish()
+    }
+
+    private fun saveLutCopy(original: Uri, grade: NativeLut) {
+        status.text = "تم حفظ الأصل؛ جارٍ إنشاء نسخة LUT…"
+        val app = applicationContext
+        try {
+            lutWorker.execute {
+                val saved = runCatching { NativeLutExport.save(app, original, grade) }.isSuccess
+                runOnUiThread {
+                    finishSave(if (saved) "تم حفظ الأصل ونسخة LUT" else "الأصل محفوظ؛ تعذر إنشاء نسخة LUT")
+                }
+            }
+        } catch (_: Exception) { finishSave("الأصل محفوظ؛ تعذر بدء معالجة LUT") }
+    }
+
     private fun finishSave(message: String) {
         if (isFinishing || isDestroyed) return
         saving = false
         status.text = message
-        shutter.isEnabled = preview.previewStreamState.value == PreviewView.StreamState.STREAMING
-        flip.isEnabled = bound && controlsReady && hasFront && hasBack
         refreshControls()
+        attemptBackgroundReset()
     }
 
     private fun configureControls() {
@@ -376,6 +421,7 @@ class NativePhotoActivity : AppCompatActivity() {
             if (state != null) {
                 if (!zoom.isPressed) zoom.progress = (state.linearZoom * 100).toInt()
                 zoomLabel.text = String.format(Locale.US, "Zoom %.1fx", state.zoomRatio)
+                zoom.isEnabled = controlsReady && !saving && !manualApplying && !controlFault && !resetAfterBackground && state.maxZoomRatio > state.minZoomRatio
             }
         }
         controller.torchState.observe(this) { state ->
@@ -383,7 +429,7 @@ class NativePhotoActivity : AppCompatActivity() {
         }
         zoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser && controlsReady && !saving) {
+                if (fromUser && controlsReady && !saving && !manualApplying && !controlFault && !resetAfterBackground) {
                     val future = controller.setLinearZoom(progress / 100f)
                     val generation = controlGeneration
                     future.addListener({
@@ -402,7 +448,7 @@ class NativePhotoActivity : AppCompatActivity() {
             }
             override fun onStartTrackingTouch(bar: SeekBar) {}
             override fun onStopTrackingTouch(bar: SeekBar) {
-                if (!controlsReady || saving) return
+                if (!controlsReady || saving || manualApplying || manualEnabled || controlFault || resetAfterBackground) return
                 val state = controller.cameraInfo?.exposureState ?: return
                 val control = controller.cameraControl ?: return
                 if (!state.isExposureCompensationSupported) return
@@ -429,7 +475,7 @@ class NativePhotoActivity : AppCompatActivity() {
     private fun refreshControls() {
         val info = if (controlsReady) controller.cameraInfo else null
         val state = info?.exposureState
-        val enabled = controlsReady && !saving && !manualApplying && info != null
+        val enabled = controlsReady && !saving && !manualApplying && !controlFault && !resetAfterBackground && info != null
         cameraPicker.isEnabled = enabled
         shutter.isEnabled = enabled
         flip.isEnabled = enabled && hasFront && hasBack
@@ -443,7 +489,8 @@ class NativePhotoActivity : AppCompatActivity() {
         focusButton.text = overrides.focus?.let { "التركيز: " + focusLabel(it) } ?: "التركيز: تلقائي"
         whiteBalanceButton.isEnabled = enabled && supportedWhiteBalance.isNotEmpty()
         whiteBalanceButton.text = "WB: " + wbLabel(overrides.wb)
-        controller.isTapToFocusEnabled = overrides.focus == null
+        controller.isTapToFocusEnabled = enabled && overrides.focus == null
+        controller.isPinchToZoomEnabled = enabled
         iso.isEnabled = enabled && manualEnabled && !manualApplying
         shutterSpeed.isEnabled = enabled && manualEnabled && !manualApplying
         if (state?.isExposureCompensationSupported == true) {
@@ -511,7 +558,7 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     private fun toggleManualExposure() {
-        if (!controlsReady || saving || manualApplying || !manualSupported) return
+        if (!controlsReady || saving || manualApplying || !manualSupported || controlFault || resetAfterBackground) return
         if (manualEnabled) {
             setAutoExposure { success ->
                 status.text = if (success) "عاد التعريض التلقائي" else "تعذر إعادة التعريض التلقائي"
@@ -519,7 +566,7 @@ class NativePhotoActivity : AppCompatActivity() {
         } else {
             updateManualLabels()
             applyManualExposure(selectedIso, selectedShutterNs) { success ->
-                status.text = if (success) "التحكم اليدوي نشط · ISO $selectedIso · ${ManualExposureMath.shutterLabel(selectedShutterNs)}"
+                status.text = if (success) "تم قبول طلب التحكم اليدوي · ISO $selectedIso · ${ManualExposureMath.shutterLabel(selectedShutterNs)}"
                     else "هذا الجهاز لم يقبل إعدادات ISO أو الغالق اليدوية"
                 refreshControls()
             }
@@ -535,9 +582,12 @@ class NativePhotoActivity : AppCompatActivity() {
     // Submit a complete snapshot: changing AF or WB must not erase AE overrides.
     private fun applyOverrides(next: SensorOverrides, done: (Boolean) -> Unit) {
         val control = controller.cameraControl
-        if (!controlsReady || control == null || manualApplying || saving) { done(false); return }
+        if (!controlsReady || control == null || manualApplying || saving || controlFault || resetAfterBackground) { done(false); return }
+        if (!ManualControlPolicy.accepts(next.iso, next.shutterNs, next.focus, next.wb,
+                isoRange?.let { it.lower..it.upper }, shutterRange?.let { it.lower..it.upper }, maxFocusDiopters, supportedWhiteBalance)) {
+            done(false); return
+        }
         val owner = controlGeneration
-        val previous = overrides
         val builder = CaptureRequestOptions.Builder()
         if (next.iso != null && next.shutterNs != null) {
             builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
@@ -551,19 +601,25 @@ class NativePhotoActivity : AppCompatActivity() {
         next.wb?.let { builder.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, it) }
         manualApplying = true
         refreshControls()
+        var completed = false
         fun complete(success: Boolean) {
-            if (owner != controlGeneration || isDestroyed || isFinishing) return
+            if (completed || owner != controlGeneration || isDestroyed || isFinishing) return
+            completed = true
             manualApplying = false
-            overrides = if (success) next else previous
-            manualEnabled = overrides.iso != null && overrides.shutterNs != null
-            if (!success && previous.iso != null && previous.shutterNs != null) {
-                isoRange?.let { iso.progress = ManualExposureMath.progressForIso(previous.iso, 100, it.lower, it.upper) }
-                shutterRange?.let { shutterSpeed.progress = ManualExposureMath.progressForExposure(previous.shutterNs, 100, it.lower, it.upper) }
-                updateManualLabels()
+            if (success) {
+                overrides = next
+                manualEnabled = next.iso != null && next.shutterNs != null
+                refreshControls()
+                done(true)
+            } else {
+                // A failed future does not prove the previous sensor request survived.
+                controlFault = true
+                refreshControls()
+                done(false)
+                status.text = "حالة التحكم بالحساس غير مؤكدة؛ أعد فتح الكاميرا"
             }
-            refreshControls()
-            done(success)
         }
+        preview.postDelayed({ complete(false) }, 5000L)
         try {
             val interop = Camera2CameraControl.from(control)
             val future = if (next == SensorOverrides()) interop.clearCaptureRequestOptions()
@@ -576,13 +632,14 @@ class NativePhotoActivity : AppCompatActivity() {
         if (diopters == 0f) "∞" else String.format(Locale.US, "%.2f D", diopters)
 
     private fun chooseFocus() {
-        if (!controlsReady || saving || manualApplying || maxFocusDiopters <= 0f) return
+        if (!controlsReady || saving || manualApplying || maxFocusDiopters <= 0f || controlFault || resetAfterBackground) return
+        val generation = controlGeneration
         val distances: List<Float?> = listOf(null, 0f) + (1..10).map { maxFocusDiopters * it / 10f }
         val labels = distances.map { it?.let(::focusLabel) ?: "تلقائي (AF)" }
         AlertDialog.Builder(this).setTitle("التركيز اليدوي · قوة العدسة (Diopter)")
             .setSingleChoiceItems(labels.toTypedArray(), distances.indexOf(overrides.focus)) { dialog, index ->
                 dialog.dismiss()
-                if (!controlsReady || saving || manualApplying) return@setSingleChoiceItems
+                if (!controlsReady || saving || manualApplying || generation != controlGeneration || controlFault || resetAfterBackground) return@setSingleChoiceItems
                 applyOverrides(overrides.copy(focus = distances[index])) { ok ->
                     status.text = if (ok) "تم إرسال إعداد التركيز" else "تعذر تطبيق التركيز"
                 }
@@ -601,12 +658,13 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     private fun chooseWhiteBalance() {
-        if (!controlsReady || saving || manualApplying || supportedWhiteBalance.isEmpty()) return
+        if (!controlsReady || saving || manualApplying || supportedWhiteBalance.isEmpty() || controlFault || resetAfterBackground) return
+        val generation = controlGeneration
         val modes: List<Int?> = listOf(null) + supportedWhiteBalance
         AlertDialog.Builder(this).setTitle("توازن اللون الأبيض · أوضاع الحساس")
             .setSingleChoiceItems(modes.map(::wbLabel).toTypedArray(), modes.indexOf(overrides.wb)) { dialog, index ->
                 dialog.dismiss()
-                if (!controlsReady || saving || manualApplying) return@setSingleChoiceItems
+                if (!controlsReady || saving || manualApplying || generation != controlGeneration || controlFault || resetAfterBackground) return@setSingleChoiceItems
                 applyOverrides(overrides.copy(wb = modes[index])) { ok ->
                     status.text = if (ok) "تم إرسال إعداد توازن الأبيض" else "تعذر تطبيق توازن الأبيض"
                 }
@@ -620,7 +678,7 @@ class NativePhotoActivity : AppCompatActivity() {
             }
             override fun onStartTrackingTouch(bar: SeekBar) {}
             override fun onStopTrackingTouch(bar: SeekBar) {
-                if (manualEnabled && controlsReady && !saving) {
+                if (manualEnabled && controlsReady && !saving && !manualApplying) {
                     updateManualLabels()
                     applyManualExposure(selectedIso, selectedShutterNs) { ok ->
                         if (!ok) status.text = "تعذر تطبيق ISO على هذا الحساس"
@@ -634,7 +692,7 @@ class NativePhotoActivity : AppCompatActivity() {
             }
             override fun onStartTrackingTouch(bar: SeekBar) {}
             override fun onStopTrackingTouch(bar: SeekBar) {
-                if (manualEnabled && controlsReady && !saving) {
+                if (manualEnabled && controlsReady && !saving && !manualApplying) {
                     updateManualLabels()
                     applyManualExposure(selectedIso, selectedShutterNs) { ok ->
                         if (!ok) status.text = "تعذر تطبيق سرعة الغالق على هذا الحساس"
@@ -702,7 +760,7 @@ class NativePhotoActivity : AppCompatActivity() {
     }
 
     private fun toggleTorch() {
-        if (!controlsReady || saving || controller.cameraInfo?.hasFlashUnit() != true) return
+        if (!controlsReady || saving || manualApplying || manualEnabled || controlFault || resetAfterBackground || controller.cameraInfo?.hasFlashUnit() != true) return
         val generation = controlGeneration
         torch.isEnabled = false
         val future = controller.enableTorch(controller.torchState.value != TorchState.ON)
@@ -713,7 +771,17 @@ class NativePhotoActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    override fun onStop() {
+        controlGeneration++
+        controlsReady = false
+        resetAfterBackground = overrides != SensorOverrides() || manualApplying || resetAfterBackground
+        manualApplying = false
+        if (::controller.isInitialized) refreshControls()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        lutWorker.shutdown()
         controlGeneration++
         controlsReady = false
         if (::controller.isInitialized) {

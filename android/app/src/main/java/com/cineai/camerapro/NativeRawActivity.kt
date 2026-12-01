@@ -40,7 +40,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /** Separate RAW-only path. No JPEG conversion or fabricated RAW output. */
-@OptIn(ExperimentalCamera2Interop::class)
+@androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
 class NativeRawActivity : AppCompatActivity() {
     private lateinit var preview: PreviewView
     private lateinit var status: TextView
@@ -59,6 +59,7 @@ class NativeRawActivity : AppCompatActivity() {
     private var activeId: String? = null
     private var streaming = false
     private var busy = false
+    private var captureBlocked = false
     private var pendingFile: File? = null
     private val worker = Executors.newSingleThreadExecutor()
     private val pendingStore by lazy { RawPendingStore(File(filesDir, "raw-pending")) }
@@ -79,7 +80,6 @@ class NativeRawActivity : AppCompatActivity() {
             scaleType = PreviewView.ScaleType.FIT_CENTER
         }
         root.addView(status)
-        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         val close = Button(this).apply { text = "رجوع"; setOnClickListener { requestClose() } }
         shutter = Button(this).apply { text = "التقاط DNG"; setOnClickListener { takeRaw() } }
@@ -87,9 +87,8 @@ class NativeRawActivity : AppCompatActivity() {
         retry = Button(this).apply { text = "إعادة تصدير DNG"; setOnClickListener { pendingFile?.let(::exportRaw) } }
         for (button in listOf(close, shutter, picker)) row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         formatButton = Button(this).apply { text = "DNG"; setOnClickListener { toggleFormat() } }
-        root.addView(formatButton)
-        root.addView(retry)
-        root.addView(row)
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(formatButton); addView(retry) }
+        NativeCameraChrome.attach(root, preview, tools, row, true)
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -182,7 +181,7 @@ class NativeRawActivity : AppCompatActivity() {
     }
 
     private fun chooseCamera() {
-        if (busy || pendingFile != null || cameras.size < 2) return
+        if (busy || captureBlocked || pendingFile != null || cameras.size < 2) return
         val choices = cameras.toList()
         val names = choices.map { info ->
             val facing = Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.LENS_FACING)
@@ -205,7 +204,7 @@ class NativeRawActivity : AppCompatActivity() {
     }
 
     private fun toggleFormat() {
-        if (busy || pendingFile != null || !dualSupported) return
+        if (busy || captureBlocked || pendingFile != null || !dualSupported) return
         val cameraId = activeId ?: return
         val previous = dual
         dual = !dual
@@ -217,7 +216,7 @@ class NativeRawActivity : AppCompatActivity() {
     }
 
     private fun takeRaw() {
-        if (busy || !streaming || pendingFile != null) return
+        if (busy || captureBlocked || !streaming || pendingFile != null) return
         val raw = capture ?: return
         val pair = runCatching { pendingStore.newPair(dual) }.getOrElse {
             status.text = "تعذر إنشاء مجلد الحفظ المؤقت"; return
@@ -236,10 +235,11 @@ class NativeRawActivity : AppCompatActivity() {
             ended = true
             if (isDestroyed || isFinishing || owner != captureGeneration) return
             busy = false
+            if (failed && remaining.isNotEmpty()) captureBlocked = true
             recoverPending()
             val complete = pendingFile
             if (complete != null) exportRaw(complete, failed)
-            else { status.text = "لم يُؤكد اكتمال أي ملف"; refresh() }
+            else { status.text = if (captureBlocked) "التقاط غير مؤكد؛ أعد فتح الكاميرا قبل المحاولة" else "لم يُؤكد اكتمال أي ملف"; refresh() }
         }
         val callback = object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(result: ImageCapture.OutputFileResults) {
@@ -285,12 +285,13 @@ class NativeRawActivity : AppCompatActivity() {
         status.text = "جارٍ تصدير الملفات المكتملة…"
         refresh()
         worker.execute {
-            var saved = true
-            // Export confirmed files separately; a failed second file never removes the first.
-            for (item in pendingStore.completed()) {
-                if (runCatching { publishDng(item) }.isFailure) { saved = false; break }
-                pendingStore.removeCompleted(item)
-            }
+            val saved = runCatching {
+                // Delete local originals only after exact published-byte verification.
+                for (item in pendingStore.completed()) {
+                    publishDng(item)
+                    check(pendingStore.removeCompleted(item))
+                }
+            }.isSuccess
             runOnUiThread {
                 if (isDestroyed || isFinishing || exportOwner != exportGeneration) return@runOnUiThread
                 busy = false
@@ -298,6 +299,7 @@ class NativeRawActivity : AppCompatActivity() {
                 status.text = when {
                     !saved -> "فشل تصدير ملف؛ النسخة المكتملة محفوظة داخليًا. أعد المحاولة."
                     pendingCount > 0 -> "تم التصدير؛ بقي $pendingCount ملف مكتمل"
+                    captureBlocked -> "تم حفظ الملفات المؤكدة؛ أعد فتح الكاميرا قبل التقاط جديد"
                     partialCapture -> "تم حفظ الملف المكتمل فقط؛ لم يُؤكد اكتمال جميع مخرجات الالتقاط"
                     else -> "تم حفظ الصور في Pictures/CineAI Camera Pro"
                 }
@@ -307,10 +309,11 @@ class NativeRawActivity : AppCompatActivity() {
     }
 
     private fun publishDng(file: File) {
+        val exportName = pendingStore.exportName(file)
         val mime = if (file.extension == "jpg") "image/jpeg" else "image/x-adobe-dng"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
+                put(MediaStore.Images.Media.DISPLAY_NAME, exportName)
                 put(MediaStore.Images.Media.MIME_TYPE, mime)
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CineAI Camera Pro")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -323,21 +326,22 @@ class NativeRawActivity : AppCompatActivity() {
             try {
                 val output = contentResolver.openOutputStream(uri, "w") ?: error("MEDIA_OPEN_FAILED")
                 output.use { out -> file.inputStream().use { input -> check(input.copyTo(out) == file.length()) } }
+                check(contentResolver.openInputStream(uri)?.let { sameRawBytes(file, it) } == true)
                 check(contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) == 1)
             } catch (e: Exception) { runCatching { contentResolver.delete(uri, null, null) }; throw e }
         } else {
             @Suppress("DEPRECATION")
             val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "CineAI Camera Pro")
             check(folder.isDirectory || folder.mkdirs())
-            val destination = File(folder, file.name)
-            if (destination.exists() && destination.length() == file.length()) {
+            val destination = File(folder, exportName)
+            if (destination.exists() && destination.length() == file.length() && sameRawBytes(file, destination.inputStream())) {
                 MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf(mime), null)
                 return
             }
             check(!destination.exists())
             try {
                 file.copyTo(destination)
-                check(destination.length() == file.length())
+                check(destination.length() == file.length() && sameRawBytes(file, destination.inputStream()))
             } catch (e: Exception) { destination.delete(); throw e }
             MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf(mime), null)
         }
@@ -348,10 +352,13 @@ class NativeRawActivity : AppCompatActivity() {
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val columns = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.SIZE)
         val selection = "${MediaStore.Images.Media.DISPLAY_NAME} = ? AND ${MediaStore.Images.Media.RELATIVE_PATH} = ? AND ${MediaStore.Images.Media.IS_PENDING} = 0 AND ${MediaStore.Images.Media.OWNER_PACKAGE_NAME} = ?"
-        val args = arrayOf(file.name, Environment.DIRECTORY_PICTURES + "/CineAI Camera Pro/", packageName)
+        val args = arrayOf(pendingStore.exportName(file), Environment.DIRECTORY_PICTURES + "/CineAI Camera Pro/", packageName)
         return contentResolver.query(collection, columns, selection, args, null)?.use { cursor ->
             while (cursor.moveToNext()) {
-                if (cursor.getLong(1) == file.length()) return@use android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
+                if (cursor.getLong(1) == file.length()) {
+                    val candidate = android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
+                    if (contentResolver.openInputStream(candidate)?.let { sameRawBytes(file, it) } == true) return@use candidate
+                }
             }
             null
         }
@@ -366,15 +373,15 @@ class NativeRawActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        shutter.isEnabled = !busy && streaming && capture != null && pendingFile == null
-        picker.isEnabled = !busy && cameras.size > 1 && pendingFile == null
+        shutter.isEnabled = !busy && !captureBlocked && streaming && capture != null && pendingFile == null
+        picker.isEnabled = !busy && !captureBlocked && cameras.size > 1 && pendingFile == null
         retry.visibility = if (pendingFile != null) android.view.View.VISIBLE else android.view.View.GONE
         retry.isEnabled = !busy && pendingFile != null &&
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED)
         retry.text = "تصدير الملفات المعلّقة ($pendingCount)"
         formatButton.text = if (dual) "RAW + JPEG" else if (dualSupported) "RAW فقط" else "RAW فقط · JPEG المزدوج غير مدعوم"
-        formatButton.isEnabled = !busy && pendingFile == null && streaming && dualSupported && capture != null
+        formatButton.isEnabled = !busy && !captureBlocked && pendingFile == null && streaming && dualSupported && capture != null
         shutter.text = if (dual) "التقاط RAW + JPEG" else "التقاط DNG"
     }
 

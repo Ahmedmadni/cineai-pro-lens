@@ -1,33 +1,29 @@
-// Milestone 3 — Unsharp mask sharpening. Preserves color; boosts local contrast.
+import { detailDelta } from "./detailMath";
+
+// Luma-only high pass with a noise threshold and bounded edge overshoot.
 export function sharpen(img: ImageData, amount = 0.6): ImageData {
-  if (amount <= 0) return img;
+  if (!Number.isFinite(amount) || amount <= 0) return img;
   const { width: w, height: h, data } = img;
   const out = new ImageData(w, h);
-  const kernel = [0, -1, 0, -1, 5, -1, 0, -1, 0];
-  const k = amount;
+  const luma = (i: number) => 0.2126 * data[i] + 0.7152 * data[i+1] + 0.0722 * data[i+2];
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const ci = (y * w + x) * 4;
-      let r = 0, g = 0, b = 0;
-      let ki = 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = Math.min(w - 1, Math.max(0, x + dx));
-          const ny = Math.min(h - 1, Math.max(0, y + dy));
-          const i = (ny * w + nx) * 4;
-          const kv = kernel[ki++];
-          r += data[i] * kv;
-          g += data[i + 1] * kv;
-          b += data[i + 2] * kv;
-        }
-      }
-      out.data[ci]     = clamp8(data[ci]     * (1 - k) + r * k);
-      out.data[ci + 1] = clamp8(data[ci + 1] * (1 - k) + g * k);
-      out.data[ci + 2] = clamp8(data[ci + 2] * (1 - k) + b * k);
-      out.data[ci + 3] = 255;
+      const i = (y*w+x)*4;
+      const c = luma(i);
+      const left = luma((y*w+Math.max(0,x-1))*4);
+      const right = luma((y*w+Math.min(w-1,x+1))*4);
+      const top = luma((Math.max(0,y-1)*w+x)*4);
+      const bottom = luma((Math.min(h-1,y+1)*w+x)*4);
+      const delta = detailDelta(c,(left+right+top+bottom)/4,amount,
+        Math.min(c,left,right,top,bottom),Math.max(c,left,right,top,bottom));
+      // One additive adjustment preserves RGB differences until channel clipping.
+      const bounded = Math.max(-Math.min(data[i],data[i+1],data[i+2]),
+        Math.min(255-Math.max(data[i],data[i+1],data[i+2]),delta));
+      out.data[i] = data[i] + bounded;
+      out.data[i+1] = data[i+1] + bounded;
+      out.data[i+2] = data[i+2] + bounded;
+      out.data[i+3] = data[i+3];
     }
   }
   return out;
 }
-
-function clamp8(v: number) { return v < 0 ? 0 : v > 255 ? 255 : v; }

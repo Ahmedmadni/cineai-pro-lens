@@ -1,3 +1,6 @@
+import { prepareRecordingAudio, normalizeAudioMode, type RecordingAudioMode } from "../engine/video/audio/recordingAudio";
+import { ActiveRecordingClock, sourceMetrics, type SourceMetrics } from "../engine/video/recordingMetrics";
+import { writeRecovery, holdRecovery, releaseRecovery } from "../engine/video/recoveryJournal";
 import { captureRepository } from "../engine/gallery/captureRepository";
 import { openDiskRecording } from "../engine/video/diskRecording";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,6 +12,7 @@ import { RecordingSession, recorderFormats, recordingBudget } from "./recordingS
 type Args = {
   streamRef: React.RefObject<MediaStream | null>;
   bitrate: number;
+  audioMode?: RecordingAudioMode;
   filterName: string;
   mode: Mode;
   speed?: number;
@@ -16,7 +20,7 @@ type Args = {
   onCapture: (c: Capture) => void;
 };
 
-export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource }: Args) {
+export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource, audioMode = "raw" }: Args) {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const sourceRef = useRef<RecordingSource | null>(null);
   const discardRef = useRef<(() => void) | null>(null);
@@ -28,17 +32,21 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
   const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [recordingMime, setRecordingMime] = useState("");
+  const [metrics, setMetrics] = useState<SourceMetrics | null>(null);
+  const clock = useRef(new ActiveRecordingClock());
   const [recordingError, setRecordingError] = useState<string | null>(null);
-  const argsRef = useRef({ mode, onCapture, createSource });
-  argsRef.current = { mode, onCapture, createSource };
+  const argsRef = useRef({ mode, onCapture, createSource, audioMode });
+  argsRef.current = { mode, onCapture, createSource, audioMode };
 
   const clearTimer = useCallback(() => {
+    clock.current.pause(performance.now());
     if (timerRef.current !== null) clearInterval(timerRef.current);
     timerRef.current = null;
   }, []);
   const runTimer = useCallback(() => {
     clearTimer();
-    timerRef.current = setInterval(() => setElapsed(s => s + 1), 1000);
+    clock.current.start(performance.now());
+    timerRef.current = setInterval(() => setElapsed(clock.current.seconds(performance.now())), 250);
   }, [clearTimer]);
   const reset = useCallback((rec: MediaRecorder) => {
     if (recorderRef.current !== rec) return;
@@ -65,6 +73,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     }
     starting.current = true;
     const request = ++generation.current;
+    const requestedAudio = normalizeAudioMode(argsRef.current.audioMode);
     // Open before recording, so unsupported OPFS can safely fall back to RAM.
     let owner: MediaRecorder | null = null;
     const disk = await openDiskRecording(() => {
@@ -73,30 +82,64 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
       try { if (owner.state !== "inactive") owner.stop(); clearTimer(); }
       catch { discardRef.current?.(); reset(owner); }
     }).catch(() => null);
-    starting.current = false;
     if (!mounted.current || request !== generation.current || streamRef.current !== original ||
         document.hidden || !original.getVideoTracks().some(t => t.readyState === "live")) {
+      starting.current = false;
       await disk?.discard();
       return;
     }
     let prepared: RecordingSource;
+    let audio: Awaited<ReturnType<typeof prepareRecordingAudio>> | undefined;
     try {
       prepared = argsRef.current.createSource?.(original, () => {
-        const rec = recorderRef.current;
-        if (rec && rec.state !== "inactive") {
+        const rec = owner;
+        if (rec && recorderRef.current === rec && rec.state !== "inactive") {
           try { rec.stop(); clearTimer(); } catch { discardRef.current?.(); reset(rec); }
         }
       }) ?? { stream: original, filter: "بدون فلتر", dispose() {} };
     } catch (error) {
+      starting.current = false;
       void disk?.discard();
-      setRecordingError(error instanceof Error ? error.message : "تعذر تجهيز الفيديو المعالج");
+      if (mounted.current) setRecordingError(error instanceof Error ? error.message : "تعذر تجهيز الفيديو المعالج");
       return;
     }
-    const stream = prepared.stream;
-    const hasAudio = stream.getAudioTracks().some(track => track.readyState === "live");
+    try {
+      audio = await prepareRecordingAudio(prepared.stream, requestedAudio);
+    } catch (error) {
+      prepared.dispose(); starting.current = false; void disk?.discard();
+      if (mounted.current) setRecordingError(error instanceof Error ? error.message : "تعذر تجهيز الصوت");
+      return;
+    }
+    starting.current = false;
+    if (!mounted.current || request !== generation.current || document.hidden || streamRef.current !== original || !original.getVideoTracks().some(t => t.readyState === "live") || prepared.isActive?.() === false) {
+      audio.dispose(); prepared.dispose(); void disk?.discard();
+      if (mounted.current && request === generation.current && !document.hidden) setRecordingError("توقف مصدر الفيديو أثناء تجهيز التسجيل");
+      return;
+    }
+    const stream = audio.stream;
+    const watchedTracks = [...new Set([...original.getTracks(), ...stream.getTracks()])].filter(track => track.readyState === "live");
+    const hasAudio = watchedTracks.some(track => track.kind === "audio");
+    const stopOnTrackLoss = () => {
+      const rec = owner;
+      if (!rec || recorderRef.current !== rec || rec.state === "inactive") return;
+      if (mounted.current) setRecordingError("انقطع مصدر الصوت أو الصورة؛ جارٍ إنهاء التسجيل لحفظ الجزء المكتمل");
+      try { rec.stop(); clearTimer(); } catch { discardRef.current?.(); reset(rec); }
+    };
+    const audioContext = "context" in audio ? audio.context : undefined;
+    const onAudioState = () => { if (audioContext?.state !== "running") stopOnTrackLoss(); };
+    const originalDispose = prepared.dispose.bind(prepared);
+    let disposed = false;
+    prepared.dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      watchedTracks.forEach(track => track.removeEventListener("ended", stopOnTrackLoss));
+      audioContext?.removeEventListener("statechange", onAudioState);
+      audio?.dispose();
+      originalDispose();
+    };
     const formats = recorderFormats(hasAudio).filter(m => MediaRecorder.isTypeSupported(m));
     const budget = recordingBudget((navigator as Navigator & { deviceMemory?: number }).deviceMemory);
-    const session = new RecordingSession({ mode: argsRef.current.mode, createdAt: Date.now(), filter: prepared.filter }, budget);
+    const session = new RecordingSession({ mode: argsRef.current.mode, createdAt: Date.now(), filter: prepared.filter + (audio.mode === "raw" ? "" : ` · Audio ${audio.mode}`) }, budget);
     // Some devices advertise a format but reject its encoder at construction.
     for (const mimeType of [...formats, ""]) {
       let rec: MediaRecorder | undefined;
@@ -130,9 +173,17 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
           // Only the owner may affect the live UI or dispose its source.
           if (recorderRef.current === active) clearTimer();
           prepared.dispose();
+          const id = crypto.randomUUID();
+          let journaled = false;
           let blob: Blob | null;
-          try { blob = disk ? await disk.finish(active.mimeType) : session.finish(active.mimeType); }
+          if (disk) holdRecovery(id);
+          try {
+            blob = disk ? await disk.finish(active.mimeType, (bytes, mime) => {
+              journaled = writeRecovery({ id, localFile: disk.name, bytes, mime, ...session.metadata });
+            }) : session.finish(active.mimeType);
+          }
           catch {
+            releaseRecovery(id);
             const current = recorderRef.current === active;
             reset(active);
             if (mounted.current && current) setRecordingError("تعذر إنهاء كتابة الفيديو على التخزين المحلي");
@@ -140,38 +191,46 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
           }
           const current = recorderRef.current === active;
           if (!blob) {
+            releaseRecovery(id);
             reset(active);
             if (mounted.current && current) setRecordingError(previous => previous ?? "لم ينتج التسجيل ملف فيديو صالحًا");
             return;
           }
           const capture: Capture = {
-            id: crypto.randomUUID(), type: "video", url: "", blob, ...(disk ? { localFile: disk.name } : {}),
+            id, type: "video", url: "", blob, ...(disk ? { localFile: disk.name } : {}),
             filter: session.metadata.filter, mode: session.metadata.mode, createdAt: session.metadata.createdAt,
           };
           // Persist before notifying React; normal route teardown must not orphan a finished recording.
           let persisted = true;
           try { await captureRepository.save(capture); }
           catch { persisted = false; }
+          finally { releaseRecovery(id); }
           const show = mounted.current && recorderRef.current === active;
           reset(active);
           if (!show) return;
           const url = URL.createObjectURL(blob);
           try {
             argsRef.current.onCapture({ ...capture, url });
-            if (!persisted) setRecordingError("تعذر تسجيل بيانات الفيديو محليًا؛ صدّر المقطع قبل مغادرة التطبيق.");
+            if (!persisted) setRecordingError(journaled ? "تم حفظ ملف الفيديو وسجل استعادته؛ تعذر تحديث المعرض. صدّر المقطع احتياطيًا." : "تعذر تسجيل بيانات الفيديو محليًا؛ صدّر المقطع قبل مغادرة التطبيق.");
           } catch {
             URL.revokeObjectURL(url);
             setRecordingError("تعذر عرض التسجيل");
           }
         };
+        const observed = sourceMetrics(stream.getVideoTracks()[0]?.getSettings() ?? {}, active.videoBitsPerSecond, hasAudio);
         active.start(1000);
+        clock.current = new ActiveRecordingClock();
+        setMetrics(observed);
         recorderRef.current = active;
         owner = active;
         discardRef.current = discard;
         sourceRef.current = prepared;
+        watchedTracks.forEach(track => track.addEventListener("ended", stopOnTrackLoss));
+        audioContext?.addEventListener("statechange", onAudioState);
         setRecordingMime(active.mimeType || mimeType);
         setRecording(true); setPaused(false); setElapsed(0);
         runTimer();
+        if (watchedTracks.some(track => track.readyState !== "live") || (audioContext && audioContext.state !== "running")) stopOnTrackLoss();
         return;
       } catch {
         if (rec) { rec.ondataavailable = null; rec.onerror = null; rec.onstop = null; }
@@ -224,5 +283,5 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource 
     };
   }, [clearTimer]);
 
-  return { recording, paused, elapsed, start, stop, pause, resume, recordingError, dismissRecordingError, recordingMime };
+  return { recording, paused, elapsed, start, stop, pause, resume, recordingError, dismissRecordingError, recordingMime, metrics };
 }

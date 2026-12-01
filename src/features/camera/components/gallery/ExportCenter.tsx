@@ -1,5 +1,6 @@
 import { saveMedia } from "@/features/platform/native";
 import { videoFormat } from "../../engine/video/videoFormat";
+import { exportFile, safeExportName } from "../../engine/export/exportFile";
 // Wave C3 — Export center.
 // Format / quality / resolution / watermark / filename template, plus a live
 // background queue view (pause, resume, cancel, retry) backed by CaptureQueue.
@@ -46,38 +47,50 @@ export function ExportCenter({ capture, onClose }: Props) {
   const isPhoto = capture.type === "photo";
 
   const start = () => {
-    const name = formatFilename(template, {
+    const name = safeExportName(formatFilename(template, {
       mode: capture.mode,
       id: capture.id.slice(0, 8),
       date: new Date(capture.createdAt).toISOString().slice(0, 10),
       filter: capture.filter,
-    });
+    }));
 
     queue.enqueue({
       kind: "export",
       priority: 8,
       maxAttempts: 2,
-      label: `${name}.${isPhoto ? format : videoFormat(capture.blob.type).extension}`,
-      run: async (report) => {
+      label: `${name}.${isPhoto ? (format === "jpeg" ? "jpg" : format) : videoFormat(capture.blob.type).extension}`,
+      run: async (report, signal, beginCommit) => {
+        const check = () => { if (signal.aborted) throw new Error("cancelled"); };
+        check();
         report(0.1);
         let blob: Blob;
         if (isPhoto) {
-          const img = await loadBitmap(capture.url);
+          const sourceUrl = URL.createObjectURL(capture.blob);
+          let img: HTMLImageElement;
+          try { img = await loadBitmap(sourceUrl); } finally { URL.revokeObjectURL(sourceUrl); }
+          check();
           report(0.4);
           const c = document.createElement("canvas");
           const scale = maxWidth && img.width > maxWidth ? maxWidth / img.width : 1;
           c.width = Math.round(img.width * scale);
           c.height = Math.round(img.height * scale);
-          c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-          if (watermark.trim()) stamp(c, watermark.trim());
-          blob = await encodeCanvas(c, { format, quality });
+          try {
+            const ctx = c.getContext("2d");
+            if (!ctx) throw new Error("تعذر تجهيز الصورة");
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            if (watermark.trim()) stamp(c, watermark.trim());
+            blob = await encodeCanvas(c, { format, quality });
+          } finally { c.width = c.height = 1; }
         } else {
 
           blob = capture.blob;
         }
         report(0.85);
-        const extension = isPhoto ? format : videoFormat(blob.type).extension;
-        const result = await saveMedia({ blob, fileName: `${name}.${extension}`, mimeType: blob.type });
+        check();
+        const { extension, mime } = exportFile(blob.type, isPhoto);
+        if (!blob.size) throw new Error("ملف فارغ");
+        beginCommit();
+        const result = await saveMedia({ blob, fileName: `${name}.${extension}`, mimeType: mime });
         if (!result.ok) throw new Error(result.error || "تعذر تصدير الملف");
         report(1);
       },
@@ -189,7 +202,7 @@ export function ExportCenter({ capture, onClose }: Props) {
                       <RotateCcw className="h-3.5 w-3.5 text-white" />
                     </button>
                   )}
-                  <button onClick={() => (j.status === "running" ? queue.cancel(j.id) : queue.remove(j.id))} className="grid h-7 w-7 place-items-center rounded-full bg-white/10" aria-label="حذف">
+                  <button disabled={j.committing} onClick={() => (j.status === "running" || j.status === "pending" ? queue.cancel(j.id) : queue.remove(j.id))} className="grid h-7 w-7 place-items-center rounded-full bg-white/10 disabled:opacity-40" aria-label={j.committing ? "جارٍ الحفظ؛ لا يمكن الإلغاء الآن" : "حذف أو إلغاء"}>
                     <Trash2 className="h-3.5 w-3.5 text-white" />
                   </button>
                 </div>
@@ -201,7 +214,7 @@ export function ExportCenter({ capture, onClose }: Props) {
                 />
               </div>
               <p className="mt-1 text-[10px] text-white/40">
-                {j.status} {j.error ? `· ${j.error}` : ""}
+                {j.committing ? "جارٍ الحفظ النهائي" : j.status} {j.error ? `· ${j.error}` : ""}
               </p>
             </div>
           ))}
