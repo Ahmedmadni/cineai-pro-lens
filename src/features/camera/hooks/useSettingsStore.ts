@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import type { Preset, Mode, Ratio, ResolutionKey } from "../types";
 import type { RecordingAudioMode } from "../engine/video/audio/recordingAudio";
+import { webWorkingSpace } from "../engine/color/outputPolicy";
 import type { CompositionType } from "../components/overlays/CompositionOverlays";
 
 
@@ -154,7 +155,8 @@ export function useSettingsStore() {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    setSettings(load(STORAGE_KEY, DEFAULT_SETTINGS));
+    const loaded = load(STORAGE_KEY, DEFAULT_SETTINGS);
+    setSettings({ ...loaded, colorSpace: webWorkingSpace(loaded.colorSpace) });
     setPresets(load<Preset[]>(PRESETS_KEY, []));
     setHydrated(true);
   }, []);
@@ -163,7 +165,7 @@ export function useSettingsStore() {
   useEffect(() => { if (hydrated) save(PRESETS_KEY, presets); }, [presets, hydrated]);
 
   const update = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
-    setSettings((s) => ({ ...s, [key]: value }));
+    setSettings((s) => ({ ...s, [key]: key === "colorSpace" ? webWorkingSpace(value) : value }));
   }, []);
 
   const reset = useCallback(() => setSettings(DEFAULT_SETTINGS), []);

@@ -6,6 +6,7 @@ import { X, Copy, Download, Star, Tag } from "lucide-react";
 import type { Capture } from "../../types";
 import { MetadataStore } from "../../engine/metadata/sidecar";
 import { emptyMetadata, type CaptureMetadata } from "../../engine/metadata/schema";
+import { describeUnverifiedColorSpace } from "../../engine/color/outputPolicy";
 import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
 
 type Props = { capture: Capture; onClose: () => void };
@@ -46,7 +47,7 @@ export function MetadataInspector({ capture, onClose }: Props) {
     };
   }, [capture]);
 
-  const json = JSON.stringify({ ...meta, library: entry, sizeBytes: capture.blob?.size ?? 0,
+  const json = JSON.stringify({ ...meta, colorSpace: null, declaredColorSpace: meta.colorSpace, library: entry, sizeBytes: capture.blob?.size ?? 0,
     ...(isVideo ? { resolution: measured ? `${measured.width}×${measured.height}` : null, fps: null, observedFile: measured, mime: capture.blob.type } : {}) }, null, 2);
 
   const copy = () => void navigator.clipboard?.writeText(json);
@@ -102,7 +103,7 @@ export function MetadataInspector({ capture, onClose }: Props) {
         <Row label="التقريب" value={`${meta.zoom}×`} />
         <Row label="الفلتر" value={`${meta.filterName} (${Math.round(meta.filterIntensity * 100)}%)`} />
         <Row label="LUT" value={meta.lutName ? `${meta.lutName} · ${Math.round(meta.lutIntensity * 100)}%` : "—"} />
-        <Row label="فضاء اللون" value={meta.colorSpace} />
+        <Row label="فضاء اللون" value={describeUnverifiedColorSpace(meta.colorSpace)} />
         <Row label="وحدات AI" value={meta.aiModules.length ? meta.aiModules.join("، ") : "—"} />
         <Row label="الحجم" value={`${(((capture.blob?.size ?? 0) / 1024 / 1024) || 0).toFixed(2)} MB`} />
         <Row label="إصدار المعالجة" value={meta.version} />

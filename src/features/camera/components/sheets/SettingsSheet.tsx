@@ -21,6 +21,9 @@ type Props = {
 export function SettingsSheet({ onClose, settings, update, reset }: Props) {
   return (
     <Sheet title="الإعدادات الاحترافية" onClose={onClose}>
+      <Section title="إدارة الألوان">
+        <p className="text-xs text-white/70">محرك WebView: معالجة SDR ضمن مسار sRGB الافتراضي. لا يتم تأكيد Display P3 أو Rec.709 أو وسوم HDR من هذا المسار. استخدم تسجيل CameraX الأصلي لفحص إمكانات HDR الفعلية للجهاز.</p>
+      </Section>
       <Section title="دقة التصوير">
         <Chips>
           {(Object.keys(RESOLUTIONS) as (keyof typeof RESOLUTIONS)[]).map((k) => (

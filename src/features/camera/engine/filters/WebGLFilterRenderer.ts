@@ -2,7 +2,7 @@
 // Single-pass fragment shader driven by a FilterParams uniform block.
 // C2 additions:
 //   - sampler3D LUT stage (u_lut / u_lutEnabled / u_lutIntensity / u_lutBlend)
-//   - Color-space output selector (sRGB / DisplayP3 gamma — future HDR)
+//   - SDR RGB processing; no implicit gamut or transfer conversion.
 //   - Exposed frame-time stats (last render ms) for the diagnostics monitor.
 import type { FilterParams } from "./types";
 import type { Lut, LutBlendMode } from "../lut/types";
@@ -42,7 +42,6 @@ uniform float u_lutEnabled;
 uniform float u_lutIntensity;
 uniform float u_lutSize;
 uniform int   u_lutBlend;            // 0 normal 1 mul 2 screen 3 overlay 4 softlight
-uniform int   u_colorSpace;          // 0 sRGB 1 DisplayP3 2 Rec709 (gamma tweak)
 
 vec3 rgb2hsv(vec3 c){
   vec4 K = vec4(0.0, -1.0/3.0, 2.0/3.0, -1.0);
@@ -146,9 +145,8 @@ void main() {
     outC = mix(outC, graded, clamp(u_lutIntensity, 0.0, 1.0));
   }
 
-  // Color-space output curve (very light — display gamma stays sRGB path)
-  if (u_colorSpace == 1) outC = pow(outC, vec3(1.0 / 2.2)) * 1.02;   // P3-ish
-  else if (u_colorSpace == 2) outC = pow(outC, vec3(1.0 / 2.4));      // Rec.709
+  // Keep the SDR working signal unchanged. Gamut/transfer conversion requires
+  // source characterization and verified encoder metadata, not a gamma tweak.
 
   // Before/After split
   if (u_split.x > 0.5) {
@@ -186,6 +184,7 @@ export type RenderInputs = {
     intensity: number;
     blend: LutBlendMode;
   } | null;
+  /** Legacy preference; SDR rendering does not perform a gamut conversion. */
   colorSpace?: "sRGB" | "DisplayP3" | "Rec709";
 };
 
@@ -262,7 +261,7 @@ export class WebGLFilterRenderer {
       "u_fade","u_grain","u_bloom","u_halation","u_softness","u_hue",
       "u_splitShadow","u_splitHighlight","u_splitBalance",
       "u_split","u_mirror",
-      "u_lutEnabled","u_lutIntensity","u_lutSize","u_lutBlend","u_colorSpace",
+      "u_lutEnabled","u_lutIntensity","u_lutSize","u_lutBlend",
     ];
     for (const k of U) this.uniforms[k] = gl.getUniformLocation(p, k);
     gl.uniform1i(this.uniforms.u_tex, 0);
@@ -363,7 +362,6 @@ export class WebGLFilterRenderer {
     gl.uniform1f(u.u_lutIntensity, inputs.lut?.intensity ?? 1);
     gl.uniform1f(u.u_lutSize, inputs.lut?.lut?.size ?? 2);
     gl.uniform1i(u.u_lutBlend, BLEND_MAP[inputs.lut?.blend ?? "normal"]);
-    gl.uniform1i(u.u_colorSpace, inputs.colorSpace === "DisplayP3" ? 1 : inputs.colorSpace === "Rec709" ? 2 : 0);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw new Error("GPU rendering failed");
