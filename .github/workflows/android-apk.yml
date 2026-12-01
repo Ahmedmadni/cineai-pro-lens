@@ -51,6 +51,10 @@ jobs:
         run: bash ./gradlew testDebugUnitTest assembleDebug --no-daemon
         working-directory: android
 
+      - name: Validate optimized release build (unsigned, not distributed)
+        run: bash ./gradlew assembleRelease bundleRelease -PallowUnsignedRelease=true --no-daemon
+        working-directory: android
+
       - name: Upload Gradle test results
         if: always()
         uses: actions/upload-artifact@v4

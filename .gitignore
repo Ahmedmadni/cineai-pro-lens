@@ -34,6 +34,11 @@ dist-ssr
 # Android native build artifacts
 android/keystore.properties
 android/*.keystore
+# Signing material may be stored in subdirectories; never track keys.
+*.keystore
+*.jks
+*.p12
+*.pfx
 android/.gradle/
 android/build/
 android/app/build/

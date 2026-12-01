@@ -82,10 +82,7 @@ keytool -genkey -v -keystore android/release.keystore -alias cineai \
 cp android/keystore.properties.example android/keystore.properties  # fill in values
 ```
 
-Never commit `keystore.properties` or the keystore itself. Without them Gradle
-still builds, but the release artifact is unsigned and cannot be installed or
-uploaded. Release builds enable R8 shrinking with rules in
-`android/app/proguard-rules.pro`.
+Never commit `keystore.properties` or the keystore itself. Release packaging now fails if the signing fields are missing, placeholders, or the referenced keystore is absent. The local properties example resolves `storeFile` relative to `android/app` (so `../release.keystore` is `android/release.keystore`). Keep the same private signing key and a secure backup for future updates. With real signing credentials configured, build with `bun run android:build:apk` or `bun run android:build:release`. Check the APK before distribution using `apksigner verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk` from the Android SDK build-tools directory (or on PATH). The CI-only explicit `-PallowUnsignedRelease=true` path verifies optimized APK/AAB assembly without credentials; unsigned outputs are not uploaded for installation. Release builds enable R8 shrinking with rules in `android/app/proguard-rules.pro`. The property does not generate a signing key or replace signature verification.
 
 ### CI
 
@@ -93,7 +90,7 @@ uploaded. Release builds enable R8 shrinking with rules in
 (`workflow_dispatch`), branch pushes or on a `v*` tag and uploads it as a build artifact.
 
 Targets: `minSdk 24`, `compileSdk`/`targetSdk 36`, Java/Kotlin 21, AAB with
-language/density/ABI splits.
+language/density/ABI splits. CI additionally validates the optimized Release APK/AAB build without distributing unsigned outputs. A successful smoke build is not a signed release or device test.
 
 ## Orientation
 

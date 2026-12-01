@@ -9,7 +9,30 @@ apply plugin: 'org.jetbrains.kotlin.android'
 def keystorePropertiesFile = rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
+def signingFields = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']
+def signingValuesPresent = signingFields.every { field ->
+    def value = keystoreProperties.getProperty(field)
+    value != null && !value.trim().isEmpty() && value != 'CHANGE_ME'
+}
+def releaseStore = signingValuesPresent ? file(keystoreProperties.getProperty('storeFile')) : null
+def releaseSigningReady = releaseStore != null && releaseStore.isFile()
+def allowUnsignedRelease = providers.gradleProperty('allowUnsignedRelease').orNull == 'true'
+
+// Fail before producing a distribution artifact unless the developer explicitly
+// requested an unsigned smoke build. Do not expose signing passwords in logs.
+gradle.taskGraph.whenReady { graph ->
+    def releasePackaging = graph.allTasks.any { task ->
+        task.project == project && task.name in [
+            'assembleRelease', 'bundleRelease', 'packageRelease',
+            'packageReleaseBundle', 'signReleaseBundle'
+        ]
+    }
+    if (releasePackaging && !releaseSigningReady && !allowUnsignedRelease) {
+        throw new GradleException('Release signing is not configured. Supply a private android/keystore.properties and existing keystore, or use -PallowUnsignedRelease=true only for unsigned build validation.')
+    }
 }
 
 android {
@@ -30,8 +53,8 @@ android {
 
     signingConfigs {
         release {
-            if (keystorePropertiesFile.exists()) {
-                storeFile file(keystoreProperties['storeFile'])
+            if (releaseSigningReady) {
+                storeFile releaseStore
                 storePassword keystoreProperties['storePassword']
                 keyAlias keystoreProperties['keyAlias']
                 keyPassword keystoreProperties['keyPassword']
@@ -50,7 +73,7 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (keystorePropertiesFile.exists()) {
+            if (releaseSigningReady) {
                 signingConfig signingConfigs.release
             }
         }
