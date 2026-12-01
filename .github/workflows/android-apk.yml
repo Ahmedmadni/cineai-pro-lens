@@ -59,6 +59,15 @@ jobs:
           test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
         working-directory: android
 
+      - name: Prepare KVM and storage for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h "$HOME" "$ANDROID_HOME"
+          test -c /dev/kvm || { echo "::error::KVM device missing on runner"; exit 1; }
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
       - name: Run app instrumentation tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -66,9 +75,21 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          disk-size: 2G
+          disable-linux-hw-accel: false
           disable-animations: true
+          emulator-boot-timeout: 420
           script: cd android && bash ./gradlew :app:connectedDebugAndroidTest --no-daemon
 
+      - name: Upload instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-results
+          path: |
+            android/app/build/outputs/androidTest-results/
+            android/app/build/reports/androidTests/
+          if-no-files-found: ignore
 
       - name: Validate optimized release build (unsigned, not distributed)
         run: bash ./gradlew assembleRelease bundleRelease -PallowUnsignedRelease=true --no-daemon
