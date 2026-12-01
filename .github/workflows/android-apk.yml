@@ -64,6 +64,19 @@ jobs:
         run: |
           set -euo pipefail
           df -h "$HOME" "$ANDROID_HOME"
+          # These preinstalled toolchains are unused by this Android-only hosted job.
+          for dir in /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift; do
+            if [ -d "$dir" ]; then
+              sudo du -sh "$dir" || true
+              sudo rm -rf -- "$dir"
+            fi
+          done
+          df -h "$HOME" "$ANDROID_HOME"
+          available_kib=$(df -Pk "$HOME" | awk 'NR == 2 {print $4}')
+          if [ "$available_kib" -lt 15728640 ]; then
+            echo "::error::Less than 15 GiB free before emulator SDK installation"
+            exit 1
+          fi
           test -c /dev/kvm || { echo "::error::KVM device missing on runner"; exit 1; }
           sudo chmod a+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
@@ -79,6 +92,13 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-boot-timeout: 420
+          pre-emulator-launch-script: |
+            df -h "$HOME" "$ANDROID_HOME"
+            available_kib=$(df -Pk "$HOME" | awk 'NR == 2 {print $4}')
+            if [ "$available_kib" -lt 9437184 ]; then
+              echo "::error::Less than 9 GiB free after emulator SDK installation"
+              exit 1
+            fi
           script: cd android && bash ./gradlew :app:connectedDebugAndroidTest --no-daemon
 
       - name: Upload instrumentation diagnostics
