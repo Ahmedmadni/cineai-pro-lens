@@ -48,7 +48,15 @@ jobs:
         run: bun run android:sync
 
       - name: Build debug APK
-        run: bash ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest --no-daemon
+        run: bash ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        working-directory: android
+
+      # Scope instrumentation to the app. Unqualified assembleDebugAndroidTest
+      # also builds generated Cordova library tests with unrelated dependencies.
+      - name: Compile app instrumentation APK
+        run: |
+          bash ./gradlew :app:assembleDebugAndroidTest --no-daemon
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
         working-directory: android
 
       - name: Validate optimized release build (unsigned, not distributed)

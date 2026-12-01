@@ -8,7 +8,7 @@ CI compiles the instrumentation test APK. To run its three checks on an attached
 ```sh
 bun run android:sync
 cd android
-bash ./gradlew connectedDebugAndroidTest
+bash ./gradlew :app:connectedDebugAndroidTest
 ```
 These checks confirm package identity, private native activities, orientation flags and the private FileProvider. They do not exercise the sensor or verify image quality.
 
