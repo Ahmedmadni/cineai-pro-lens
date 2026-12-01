@@ -266,3 +266,7 @@ PR #22 passed debug tests and optimized unsigned APK/AAB assembly in run 4658906
 ### Instrumentation build scope correction (2026-12-01)
 
 Run 46593128072 failed specifically at `:capacitor-cordova-android-plugins:checkDebugAndroidTestDuplicateClasses`: Kotlin stdlib 1.8.22 collided with legacy jdk7/jdk8 1.6.21. The same job log confirms `:app:compileDebugAndroidTestJavaWithJavac`, `:app:packageDebugAndroidTest`, and `:app:assembleDebugAndroidTest` completed before that unrelated generated-library test failure. Restore the original debug build command; compile instrumentation in a separate `:app:assembleDebugAndroidTest` step and require its APK to exist. The manual connected-test command also targets `:app`. This deliberately leaves generated Cordova dependencies unchanged; it does not claim to repair Cordova's standalone instrumentation tests. Full CI, APK signature and package checks must pass before merge. Main run 46592928671 remains successful.
+
+### Execute Android instrumentation tests in CI (2026-12-01)
+
+Added an API 35 Google APIs x86_64 Pixel 2 emulator job running `:app:connectedDebugAndroidTest` after compiling the app's instrumentation APK. This executes the package identity, private native activity, orientation and FileProvider assertions rather than merely compiling the test APK. It does not validate physical camera sensor, RAW/HDR support, microphone, optical stabilization, thermal behavior or vendor-specific Camera2 quirks. Physical-device acceptance remains required.
