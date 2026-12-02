@@ -10,7 +10,13 @@ bun run android:sync
 cd android
 bash ./gradlew :app:connectedDebugAndroidTest
 ```
-These checks confirm package identity, private native activities, orientation flags and the private FileProvider. They do not exercise the sensor or verify image quality.
+The seven checks cover package identity, native activity visibility and orientation, private FileProvider configuration, the bundled HTML entry and absence of a configured remote server URL, MainActivity startup and WebView restrictions, exact byte round trips through the cache FileProvider, and rejection of sharing private internal files. They do not demonstrate offline interaction with every screen, camera sensor behavior, or image quality.
+
+### Verified automated evidence (2026-12-02)
+
+- [PR #30 build](https://github.com/Ahmedmadni/cineai-pro-lens/actions/runs/46822488030): 115 web regression tests and seven emulator instrumentation tests passed; debug signature verification and unsigned release assembly passed.
+- [PR #31 build](https://github.com/Ahmedmadni/cineai-pro-lens/actions/runs/46822758365): 121 web regression tests and three emulator instrumentation tests passed; debug signature verification and unsigned release assembly passed.
+- Both changes were merged. The two runs above exercised separate PR snapshots, not a single combined release candidate. Require a successful combined build before treating the combined artifact as verified. Physical-device acceptance and production signing remain outstanding.
 
 ## Physical device acceptance
 
