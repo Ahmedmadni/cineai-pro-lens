@@ -58,7 +58,7 @@ class MediaStorePlugin : Plugin() {
             check(file.parentFile == context.cacheDir.canonicalFile && file.isFile && file.length() > 0) { "INVALID_STAGED_FILE" }
             val expected = call.getString("expectedBytes")?.toLongOrNull()
             check(expected != null && expected == file.length()) { "INCOMPLETE_STAGED_FILE" }
-            file.inputStream().use { publish(call, it) }
+            file.inputStream().use { publish(call, it, expected) }
         } catch (e: Exception) {
             call.reject("SAVE_FAILED", e)
         }
@@ -70,11 +70,13 @@ class MediaStorePlugin : Plugin() {
         val data = call.getString("data")
         if (data.isNullOrEmpty()) { call.reject("MISSING_DATA"); return }
         try {
-            Base64.decode(data.substringAfter("base64,"), Base64.DEFAULT).inputStream().use { publish(call, it) }
+            val decoded = Base64.decode(data.substringAfter("base64,"), Base64.DEFAULT)
+            decoded.inputStream().use { publish(call, it, decoded.size.toLong()) }
         } catch (e: Exception) { call.reject("SAVE_FAILED", e) }
     }
 
-    private fun publish(call: PluginCall, input: InputStream) {
+    private fun publish(call: PluginCall, input: InputStream, expectedBytes: Long) {
+        require(expectedBytes > 0) { "EMPTY_MEDIA" }
         val fileName = call.getString("fileName") ?: "cineai_${System.currentTimeMillis()}"
         val mimeType = call.getString("mimeType") ?: "image/jpeg"
         val isVideo = mimeType.startsWith("video/")
@@ -105,8 +107,9 @@ class MediaStorePlugin : Plugin() {
         val resolver = context.contentResolver
         val uri = resolver.insert(collection, values) ?: error("INSERT_FAILED")
         try {
-            val output = resolver.openOutputStream(uri) ?: error("STREAM_FAILED")
-            output.use { input.copyTo(it, 64 * 1024) }
+            writeVerifiedMedia(input, expectedBytes,
+                openOutput = { resolver.openOutputStream(uri, "w") ?: error("STREAM_FAILED") },
+                openReadback = { resolver.openInputStream(uri) ?: error("VERIFY_STREAM_FAILED") })
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
