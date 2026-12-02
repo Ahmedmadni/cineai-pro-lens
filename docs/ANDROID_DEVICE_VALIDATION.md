@@ -16,7 +16,7 @@ The seven checks cover package identity, native activity visibility and orientat
 
 - [PR #30 build](https://github.com/Ahmedmadni/cineai-pro-lens/actions/runs/46822488030): 115 web regression tests and seven emulator instrumentation tests passed; debug signature verification and unsigned release assembly passed.
 - [PR #31 build](https://github.com/Ahmedmadni/cineai-pro-lens/actions/runs/46822758365): 121 web regression tests and three emulator instrumentation tests passed; debug signature verification and unsigned release assembly passed.
-- Both changes were merged. The two runs above exercised separate PR snapshots, not a single combined release candidate. Require a successful combined build before treating the combined artifact as verified. Physical-device acceptance and production signing remain outstanding.
+- [PR #32 combined build](https://github.com/Ahmedmadni/cineai-pro-lens/actions/runs/46833084451): 121 web regression tests and seven emulator instrumentation tests passed in one build; unsigned release assembly and debug signature verification passed. [Verified debug APK ZIP](https://github.com/Ahmedmadni/cineai-pro-lens/actions/runs/46833084451/artifacts/15581722946). Physical-device acceptance and production signing remain outstanding.
 
 ## Physical device acceptance
 
@@ -39,3 +39,13 @@ Record Android version, model, camera ID, supported formats and result. Mark uns
 | Release candidate | Install a separately signed APK, repeat core flows and verify upgrade using same signing key. |
 
 Do not mark a physical-device check passed without running it. Back up any existing app data before reinstalling; avoid uninstalling solely to bypass a signature mismatch.
+
+## Read-only physical-device performance sampling
+
+From Linux/WSL with ADB and GNU timeout installed, connect and authorize a physical Android device, install the verified debug APK, and open CineAI. Capture an idle baseline and then start a representative recording manually; run the same sampling command during recording and after stopping:
+
+```sh
+bash scripts/physical-device-metrics.sh 12 5 > cineai-recording-metrics.csv
+```
+
+Use distinct output filenames for each phase. Optional third argument selects an ADB serial; the script does not write it into the CSV. Each row records UTC, sample index, main-process PSS in KiB, battery temperature in Celsius, and Android thermal status (0–6). The sampling interval excludes command latency. Missing temperature/status is NA, not zero; missing main-process PSS aborts sampling, and a partial CSV must not be treated as a complete run. WebView renderer and GPU memory may be separate from main-process PSS; battery temperature is not CPU/sensor temperature. Compare sustained trends and actual recording behavior, not one universal pass threshold. The script performs no capture, permission changes, app data removal, or thermal overrides. Do not continue recording if the device becomes excessively hot or displays a thermal warning.
