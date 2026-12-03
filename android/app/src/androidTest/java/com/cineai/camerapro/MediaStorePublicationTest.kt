@@ -203,6 +203,85 @@ class MediaStorePublicationTest {
         }
     }
 
+    private data class TrackTiming(
+        val durationUs: Long,
+        val presentationTimesUs: List<Long>
+    )
+
+    private fun trackTiming(
+        mime: String,
+        open: (android.media.MediaExtractor) -> Unit
+    ): TrackTiming {
+        val extractor = android.media.MediaExtractor()
+        try {
+            open(extractor)
+            assertEquals("Fixture must have audio and video tracks", 2, extractor.trackCount)
+            val index = (0 until extractor.trackCount).single {
+                extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME) == mime
+            }
+            val format = extractor.getTrackFormat(index)
+            if (mime == "audio/mp4a-latm") {
+                assertEquals(8000, format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE))
+                assertEquals(1, format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT))
+            } else {
+                assertEquals(64, format.getInteger(android.media.MediaFormat.KEY_WIDTH))
+                assertEquals(48, format.getInteger(android.media.MediaFormat.KEY_HEIGHT))
+            }
+            extractor.selectTrack(index)
+            val times = mutableListOf<Long>()
+            while (extractor.sampleTrackIndex >= 0) {
+                assertEquals(index, extractor.sampleTrackIndex)
+                times.add(extractor.sampleTime)
+                check(times.size <= 32) { "Unexpected fixture sample count" }
+                if (!extractor.advance()) break
+            }
+            assertTrue("Track must contain samples", times.isNotEmpty())
+            assertTrue("Presentation times must be strictly increasing", times.zipWithNext().all { (a, b) -> b > a })
+            return TrackTiming(format.getLong(android.media.MediaFormat.KEY_DURATION), times)
+        } finally { extractor.release() }
+    }
+
+    @Test fun exportedMp4PreservesAudioAndVideoPresentationTimes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val encoded = instrumentation.context.assets.open("blue-tone-64x48.mp4.b64")
+            .bufferedReader().use { it.readText() }
+        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+        assertEquals(2343, bytes.size)
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        assertEquals("ffcb50f809ad8e2f182bb9bbd1caeae9c45fa731ae6d4d315b0a136f7cce9288", hash)
+        val source = java.io.File.createTempFile("cineai-av-fixture-", ".mp4", instrumentation.targetContext.cacheDir)
+        try {
+            source.writeBytes(bytes)
+            val sourceVideo = trackTiming("video/avc") { it.setDataSource(source.absolutePath) }
+            val sourceAudio = trackTiming("audio/mp4a-latm") { it.setDataSource(source.absolutePath) }
+            assertEquals(10, sourceVideo.presentationTimesUs.size)
+            assertTrue(sourceAudio.presentationTimesUs.size in 7..9)
+            assertTrue(sourceVideo.durationUs in 900_000L..1_200_000L)
+            assertTrue(sourceAudio.durationUs in 900_000L..1_200_000L)
+            // Account for AAC priming and sample durations; do not claim lip-sync measurement.
+            assertTrue(kotlin.math.abs(sourceAudio.durationUs - sourceVideo.durationUs) <= 200_000L)
+            assertTrue(kotlin.math.abs(sourceAudio.presentationTimesUs.first() -
+                sourceVideo.presentationTimesUs.first()) <= 200_000L)
+            assertTrue(kotlin.math.abs(sourceAudio.presentationTimesUs.last() -
+                sourceVideo.presentationTimesUs.last()) <= 200_000L)
+            val uri = insertPendingVideo()
+            try {
+                bytes.inputStream().use { completeMediaStoreExport(resolver, uri, it, bytes.size.toLong()) }
+                assertEquals(0, pending(uri))
+                assertArrayEquals(bytes, checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
+                val exportedVideo = trackTiming("video/avc") { it.setDataSource(instrumentation.targetContext, uri, null) }
+                val exportedAudio = trackTiming("audio/mp4a-latm") { it.setDataSource(instrumentation.targetContext, uri, null) }
+                assertEquals("Video timing changed after export", sourceVideo, exportedVideo)
+                assertEquals("Audio timing changed after export", sourceAudio, exportedAudio)
+            } finally {
+                resolver.delete(uri, null, null)
+            }
+        } finally {
+            assertTrue("Temporary fixture should be removed", source.delete())
+        }
+    }
+
     @Test fun deletesFailedVideoPublicationAndPreservesSource() {
         val bytes = videoPayload()
         val original = bytes.clone()
