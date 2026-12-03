@@ -46,7 +46,9 @@ internal fun publishCompletedRawMedia(
         put(MediaStore.Images.Media.RELATIVE_PATH, relativePath)
         put(MediaStore.Images.Media.IS_PENDING, 1)
     }
-    val uri = resolver.insert(mediaStoreCollection(false), values) ?: error("MEDIA_INSERT_FAILED")
-    file.inputStream().use { completeMediaStoreExport(resolver, uri, it, expectedBytes) }
-    return uri
+    return file.inputStream().use { input ->
+        val uri = resolver.insert(mediaStoreCollection(false), values) ?: error("MEDIA_INSERT_FAILED")
+        completeMediaStoreExport(resolver, uri, input, expectedBytes)
+        uri
+    }
 }
