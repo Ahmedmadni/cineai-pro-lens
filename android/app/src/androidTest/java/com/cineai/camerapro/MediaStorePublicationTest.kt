@@ -41,6 +41,21 @@ class MediaStorePublicationTest {
             MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values))
     }
 
+    private fun insertPendingVideo(): Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "cineai-test-${UUID.randomUUID()}.mp4")
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/CineAI-Tests")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        return checkNotNull(resolver.insert(
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values))
+    }
+
+    // Opaque bytes intentionally test the video collection's storage/metadata path, not decoding.
+    private fun videoPayload(): ByteArray =
+        "CineAI MediaStore video transport fixture".toByteArray(Charsets.UTF_8) + ByteArray(128) { it.toByte() }
+
     private fun pending(uri: Uri): Int =
         checkNotNull(resolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_PENDING),
             null, null, null)).use { cursor ->
@@ -66,8 +81,10 @@ class MediaStorePublicationTest {
      * Include pending and trashed rows on API 30+, so merely hiding the row cannot pass.
      */
     @Suppress("DEPRECATION")
-    private fun countOwnedTestRow(uri: Uri): Int {
-        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    private fun countOwnedTestRow(
+        uri: Uri,
+        collection: Uri = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    ): Int {
         val id = android.content.ContentUris.parseId(uri).toString()
         val projection = arrayOf(MediaStore.MediaColumns._ID)
         val selection = "${MediaStore.MediaColumns._ID} = ?"
@@ -83,6 +100,48 @@ class MediaStorePublicationTest {
             resolver.query(MediaStore.setIncludePending(collection), projection, selection, arrayOf(id), null)
         }
         return checkNotNull(cursor).use { it.count }
+    }
+
+    @Test fun publishesVideoPayloadToMoviesCollectionWithExactMetadata() {
+        val bytes = videoPayload()
+        val uri = insertPendingVideo()
+        try {
+            assertEquals(1, pending(uri))
+            bytes.inputStream().use { completeMediaStoreExport(resolver, uri, it, bytes.size.toLong()) }
+            assertEquals(0, pending(uri))
+            val projection = arrayOf(
+                MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.RELATIVE_PATH
+            )
+            checkNotNull(resolver.query(uri, projection, null, null, null)).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("video/mp4", cursor.getString(0))
+                assertEquals("Movies/CineAI-Tests/", cursor.getString(1))
+            }
+            val actual = checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() }
+            assertArrayEquals(bytes, actual)
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    @Test fun deletesFailedVideoPublicationAndPreservesSource() {
+        val bytes = videoPayload()
+        val original = bytes.clone()
+        val uri = insertPendingVideo()
+        val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        try {
+            assertEquals(1, pending(uri))
+            assertEquals(1, countOwnedTestRow(uri, collection))
+            val failure = runCatching {
+                bytes.inputStream().use { completeMediaStoreExport(resolver, uri, it, bytes.size.toLong() + 1) }
+            }.exceptionOrNull()
+            assertEquals("INCOMPLETE_MEDIA_COPY", failure?.message)
+            assertEquals(0, countOwnedTestRow(uri, collection))
+            assertArrayEquals(original, bytes)
+        } finally {
+            if (countOwnedTestRow(uri, collection) > 0) resolver.delete(uri, null, null)
+        }
     }
 
     @Test fun deletesFailedPublicationAndPreservesSource() {
