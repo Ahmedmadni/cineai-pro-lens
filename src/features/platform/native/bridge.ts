@@ -1,4 +1,4 @@
-import { writeBlobInChunks } from "./mediaChunks";
+import { readBlobAsBase64, writeBlobInChunks } from "./mediaChunks";
 // Native bridge implementation — haptics, media export, share, system bars,
 // orientation, device info. Every call degrades gracefully on the web.
 import { getCapabilities, getCapacitor, isNative } from "./capabilities";
@@ -11,15 +11,6 @@ import type {
 } from "./types";
 
 /* ------------------------------------------------------------------ utils */
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onerror = () => reject(new Error("read_failed"));
-    fr.onload = () => resolve(String(fr.result).split(",")[1] ?? "");
-    fr.readAsDataURL(blob);
-  });
-}
 
 function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -86,6 +77,7 @@ export async function nativeHaptic(intensity: HapticIntensity): Promise<boolean>
 /* ------------------------------------------------------------ media saves */
 
 export async function saveMedia(input: SaveMediaInput): Promise<SaveMediaResult> {
+  if (!input.blob.size) return { ok: false, via: "none", error: "EMPTY_MEDIA" };
   const mimeType = (input.mimeType || input.blob.type || "application/octet-stream").split(";")[0];
   const caps = getCapabilities(true);
 
@@ -99,7 +91,7 @@ export async function saveMedia(input: SaveMediaInput): Promise<SaveMediaResult>
       const stagedName = `cineai-export-${crypto.randomUUID()}.tmp`;
       try {
         await writeBlobInChunks(input.blob, async (chunk, first) => {
-          const data = await blobToBase64(chunk);
+          const data = await readBlobAsBase64(chunk);
           const options = { path: stagedName, directory: Directory.Cache, data };
           if (first) await Filesystem.writeFile(options);
           else await Filesystem.appendFile(options);
@@ -127,7 +119,7 @@ export async function saveMedia(input: SaveMediaInput): Promise<SaveMediaResult>
   if (caps.filesystem) {
     try {
       const { Filesystem, Directory } = await import("@capacitor/filesystem");
-      const data = await blobToBase64(input.blob);
+      const data = await readBlobAsBase64(input.blob);
       const res = await Filesystem.writeFile({
         path: input.fileName,
         data,
