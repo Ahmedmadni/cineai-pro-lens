@@ -21,7 +21,7 @@ internal fun mediaStoreRelativePath(
     sdkInt: Int = Build.VERSION.SDK_INT
 ): String? {
     if (sdkInt < Build.VERSION_CODES.Q) return null
-    val safeAlbum = album.replace('/', '_').replace('\\\\', '_')
+    val safeAlbum = album.replace('/', '_').replace('\\', '_')
     val base = if (isVideo) android.os.Environment.DIRECTORY_MOVIES
         else android.os.Environment.DIRECTORY_PICTURES
     return "$base/$safeAlbum"
