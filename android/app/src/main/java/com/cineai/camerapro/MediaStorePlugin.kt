@@ -106,19 +106,7 @@ class MediaStorePlugin : Plugin() {
         }
         val resolver = context.contentResolver
         val uri = resolver.insert(collection, values) ?: error("INSERT_FAILED")
-        try {
-            writeVerifiedMedia(input, expectedBytes,
-                openOutput = { resolver.openOutputStream(uri, "w") ?: error("STREAM_FAILED") },
-                openReadback = { resolver.openInputStream(uri) ?: error("VERIFY_STREAM_FAILED") })
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                check(resolver.update(uri, values, null, null) > 0) { "PUBLISH_FAILED" }
-            }
-        } catch (e: Exception) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw e
-        }
+        completeMediaStoreExport(resolver, uri, input, expectedBytes)
         call.resolve(JSObject().put("uri", uri.toString()).put("fileName", fileName))
     }
 
