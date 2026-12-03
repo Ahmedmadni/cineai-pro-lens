@@ -63,6 +63,29 @@ class MediaStorePublicationTest {
             cursor.getInt(0)
         }
 
+
+    @Test fun selectsCorrectImageAndVideoTargetsAcrossStorageApiLevels() {
+        assertEquals(
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            mediaStoreCollection(isVideo = false, sdkInt = 35)
+        )
+        assertEquals(
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            mediaStoreCollection(isVideo = true, sdkInt = 35)
+        )
+        assertEquals(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            mediaStoreCollection(isVideo = false, sdkInt = 28)
+        )
+        assertEquals(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            mediaStoreCollection(isVideo = true, sdkInt = 28)
+        )
+        assertEquals("Pictures/Cine_AI_Test", mediaStoreRelativePath(false, """Cine/AI\Test""", 35))
+        assertEquals("Movies/Cine_AI_Test", mediaStoreRelativePath(true, """Cine/AI\Test""", 35))
+        assertNull(mediaStoreRelativePath(true, "CineAI", 28))
+    }
+
     @Test fun publishesVerifiedImageAndClearsPending() {
         val bytes = png()
         val uri = insertPending()
