@@ -144,6 +144,37 @@ class MediaStorePublicationTest {
         }
     }
 
+
+    @Test fun rollsBackPartiallyWrittenImageWhenSourceReadFails() {
+        val bytes = png()
+        val original = bytes.clone()
+        val uri = insertPending()
+        val source = object : java.io.InputStream() {
+            private var offset = 0
+            override fun read(): Int {
+                if (offset >= 32) throw java.io.IOException("simulated source failure")
+                return bytes[offset++].toInt() and 0xff
+            }
+            override fun read(target: ByteArray, start: Int, length: Int): Int {
+                if (offset >= 32) throw java.io.IOException("simulated source failure")
+                val count = minOf(length, 32 - offset)
+                bytes.copyInto(target, start, offset, offset + count)
+                offset += count
+                return count
+            }
+        }
+        try {
+            val failure = runCatching {
+                completeMediaStoreExport(resolver, uri, source, bytes.size.toLong())
+            }.exceptionOrNull()
+            assertEquals("simulated source failure", failure?.message)
+            assertEquals("Partial MediaStore row must be rolled back", 0, countOwnedTestRow(uri))
+            assertArrayEquals(original, bytes)
+        } finally {
+            if (countOwnedTestRow(uri) > 0) resolver.delete(uri, null, null)
+        }
+    }
+
     @Test fun deletesFailedPublicationAndPreservesSource() {
         val bytes = png()
         val original = bytes.clone()
