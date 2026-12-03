@@ -107,6 +107,13 @@ class RawMediaPublicationTest {
             assertArrayEquals(oldBytes, original.readBytes())
             assertArrayEquals(newBytes, replacement.readBytes())
             assertEquals(2, created.size)
+            // Simulate removal of the earlier gallery copy: a gap must not create a duplicate.
+            assertEquals(1, resolver.delete(first, null, null))
+            created.remove(ContentUris.parseId(first))
+            val afterDeletion = publish(replacement)
+            assertEquals(ContentUris.parseId(recovered), ContentUris.parseId(afterDeletion))
+            assertArrayEquals(newBytes, read(afterDeletion))
+            assertEquals(1, created.size)
         } finally {
             created.values.forEach { resolver.delete(it, null, null) }
             original.delete()
