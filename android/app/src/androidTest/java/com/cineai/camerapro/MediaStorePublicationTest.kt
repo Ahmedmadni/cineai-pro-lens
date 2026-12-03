@@ -62,24 +62,46 @@ class MediaStorePublicationTest {
         }
     }
 
+    /** Query the visible collection, not a deleted item URI (which can throw SecurityException).
+     * Include pending and trashed rows on API 30+, so merely hiding the row cannot pass.
+     */
+    @Suppress("DEPRECATION")
+    private fun countOwnedTestRow(uri: Uri): Int {
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val id = android.content.ContentUris.parseId(uri).toString()
+        val projection = arrayOf(MediaStore.MediaColumns._ID)
+        val selection = "${MediaStore.MediaColumns._ID} = ?"
+        val cursor = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val args = android.os.Bundle().apply {
+                putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(id))
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+            }
+            resolver.query(collection, projection, args, null)
+        } else {
+            resolver.query(MediaStore.setIncludePending(collection), projection, selection, arrayOf(id), null)
+        }
+        return checkNotNull(cursor).use { it.count }
+    }
+
     @Test fun deletesFailedPublicationAndPreservesSource() {
         val bytes = png()
         val original = bytes.clone()
         val uri = insertPending()
         try {
             assertEquals(1, pending(uri))
+            assertEquals("Pending row must be observable before rollback", 1, countOwnedTestRow(uri))
             val failure = runCatching {
                 bytes.inputStream().use { completeMediaStoreExport(resolver, uri, it, bytes.size.toLong() + 1) }
             }.exceptionOrNull()
             assertEquals("INCOMPLETE_MEDIA_COPY", failure?.message)
-            @Suppress("DEPRECATION")
-            val remaining = resolver.query(MediaStore.setIncludePending(uri),
-                arrayOf(MediaStore.MediaColumns._ID), null, null, null)
-            assertNotNull(remaining)
-            remaining!!.use { assertEquals(0, it.count) }
+            assertEquals("Failed publication must leave no visible or pending row", 0, countOwnedTestRow(uri))
             assertArrayEquals(original, bytes)
         } finally {
-            resolver.delete(uri, null, null)
+            // A second delete against an already deleted item may itself fail on API 35.
+            // Only clean up if the uniquely created row still exists.
+            if (countOwnedTestRow(uri) > 0) resolver.delete(uri, null, null)
         }
     }
 }
