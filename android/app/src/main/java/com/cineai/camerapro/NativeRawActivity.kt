@@ -1,19 +1,16 @@
 package com.cineai.camerapro
 
 import android.Manifest
-import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.media.MediaScannerConnection
-import android.net.Uri
 import android.view.View
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.provider.MediaStore
 import android.view.Gravity
 import android.view.Surface
 import android.view.ViewGroup
@@ -312,45 +309,12 @@ class NativeRawActivity : AppCompatActivity() {
         val exportName = pendingStore.exportName(file)
         val mime = if (file.extension == "jpg") "image/jpeg" else "image/x-adobe-dng"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, exportName)
-                put(MediaStore.Images.Media.MIME_TYPE, mime)
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CineAI Camera Pro")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-            val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            // Reuse our existing published copy after interruption between publication and local cleanup.
-            val existing = findPublishedDng(file)
-            if (existing != null) return
-            val uri = contentResolver.insert(collection, values) ?: error("MEDIA_INSERT_FAILED")
-            try {
-                val output = contentResolver.openOutputStream(uri, "w") ?: error("MEDIA_OPEN_FAILED")
-                output.use { out -> file.inputStream().use { input -> check(input.copyTo(out) == file.length()) } }
-                check(contentResolver.openInputStream(uri)?.let { sameRawBytes(file, it) } == true)
-                check(contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) == 1)
-            } catch (e: Exception) { runCatching { contentResolver.delete(uri, null, null) }; throw e }
+            publishCompletedRawMedia(contentResolver, packageName, file, exportName)
         } else {
             @Suppress("DEPRECATION")
             val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "CineAI Camera Pro")
             val destination = publishLegacyRaw(file, folder, exportName)
             MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), arrayOf(mime), null)
-        }
-    }
-
-    private fun findPublishedDng(file: File): Uri? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.SIZE)
-        val selection = "${MediaStore.Images.Media.DISPLAY_NAME} = ? AND ${MediaStore.Images.Media.RELATIVE_PATH} = ? AND ${MediaStore.Images.Media.IS_PENDING} = 0 AND ${MediaStore.Images.Media.OWNER_PACKAGE_NAME} = ?"
-        val args = arrayOf(pendingStore.exportName(file), Environment.DIRECTORY_PICTURES + "/CineAI Camera Pro/", packageName)
-        return contentResolver.query(collection, columns, selection, args, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                if (cursor.getLong(1) == file.length()) {
-                    val candidate = android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
-                    if (contentResolver.openInputStream(candidate)?.let { sameRawBytes(file, it) } == true) return@use candidate
-                }
-            }
-            null
         }
     }
 
