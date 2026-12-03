@@ -3,7 +3,6 @@ package com.cineai.camerapro
 import android.Manifest
 import android.content.ContentValues
 import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
 import com.getcapacitor.JSObject
@@ -82,15 +81,7 @@ class MediaStorePlugin : Plugin() {
         val isVideo = mimeType.startsWith("video/")
         check(isVideo || mimeType.startsWith("image/")) { "UNSUPPORTED_MEDIA_TYPE" }
         val album = (call.getString("album") ?: "CineAI Camera Pro").replace('/', '_').replace('\\', '_')
-        val collection = if (isVideo) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        } else {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        }
+        val collection = mediaStoreCollection(isVideo)
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName.replace('/', '_').replace('\\', '_'))
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
@@ -98,9 +89,8 @@ class MediaStorePlugin : Plugin() {
             call.getInt("width")?.let { put(MediaStore.MediaColumns.WIDTH, it) }
             call.getInt("height")?.let { put(MediaStore.MediaColumns.HEIGHT, it) }
             if (isVideo) call.getInt("durationMs")?.let { put(MediaStore.Video.Media.DURATION, it) }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val base = if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "$base/$album")
+            mediaStoreRelativePath(isVideo, album)?.let { relativePath ->
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
         }

@@ -52,6 +52,35 @@ class VerifiedMediaCopyTest {
         assertTrue(error is IOException)
     }
 
+
+    @Test fun propagatesOutputFailureWithoutOpeningReadback() {
+        var readbackOpened = false
+        val output = object : java.io.OutputStream() {
+            override fun write(value: Int) { throw IOException("write failed") }
+        }
+        val error = runCatching {
+            writeVerifiedMedia(bytes.inputStream(), bytes.size.toLong(), { output },
+                { readbackOpened = true; ByteArrayInputStream(bytes) })
+        }.exceptionOrNull()
+        assertEquals("write failed", error?.message)
+        assertFalse(readbackOpened)
+    }
+
+    @Test fun closesOutputWhenSourceReadFails() {
+        var closed = false
+        val output = object : ByteArrayOutputStream() {
+            override fun close() { closed = true; super.close() }
+        }
+        val source = object : java.io.InputStream() {
+            override fun read(): Int = throw IOException("source read failed")
+        }
+        val error = runCatching {
+            writeVerifiedMedia(source, 10, { output }, { ByteArrayInputStream(bytes) })
+        }.exceptionOrNull()
+        assertEquals("source read failed", error?.message)
+        assertTrue(closed)
+    }
+
     @Test fun rejectsEmptyMediaWithoutOpeningOutput() {
         var opened = false
         val error = runCatching {
