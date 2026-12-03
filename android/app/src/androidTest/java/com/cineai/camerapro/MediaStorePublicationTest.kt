@@ -148,6 +148,61 @@ class MediaStorePublicationTest {
         }
     }
 
+    @Test fun exportedRealMp4RetainsDecodableVideoTrack() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val encoded = instrumentation.context.assets.open("blue-64x48-h264.mp4.b64")
+            .bufferedReader().use { it.readText() }
+        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+        assertEquals(1642, bytes.size)
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        assertEquals("29859edd2aaf453411940cefe5b45b8588c52efd14d1b17d658dbcb757e9fe4d", hash)
+        val uri = insertPendingVideo()
+        try {
+            bytes.inputStream().use { completeMediaStoreExport(resolver, uri, it, bytes.size.toLong()) }
+            assertEquals(0, pending(uri))
+            assertArrayEquals(bytes, checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
+            val extractor = android.media.MediaExtractor()
+            try {
+                extractor.setDataSource(instrumentation.targetContext, uri, null)
+                assertEquals(1, extractor.trackCount)
+                val format = extractor.getTrackFormat(0)
+                assertEquals("video/avc", format.getString(android.media.MediaFormat.KEY_MIME))
+                assertEquals(64, format.getInteger(android.media.MediaFormat.KEY_WIDTH))
+                assertEquals(48, format.getInteger(android.media.MediaFormat.KEY_HEIGHT))
+                extractor.selectTrack(0)
+                val sample = java.nio.ByteBuffer.allocate(4096)
+                var count = 0
+                while (extractor.readSampleData(sample, 0) >= 0) {
+                    count++
+                    check(count <= 10) { "Unexpected extra video samples" }
+                    sample.clear()
+                    if (!extractor.advance()) break
+                }
+                assertEquals(10, count)
+            } finally { extractor.release() }
+            val decoder = android.media.MediaMetadataRetriever()
+            try {
+                decoder.setDataSource(instrumentation.targetContext, uri)
+                val duration = decoder.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                assertNotNull(duration)
+                assertTrue(duration!! in 900L..1100L)
+                val frame = checkNotNull(decoder.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC))
+                try {
+                    assertEquals(64, frame.width)
+                    assertEquals(48, frame.height)
+                    val pixel = frame.getPixel(32, 24)
+                    assertTrue("Decoded frame should remain predominantly blue",
+                        android.graphics.Color.blue(pixel) > 150 &&
+                        android.graphics.Color.red(pixel) < 80 &&
+                        android.graphics.Color.green(pixel) < 80)
+                } finally { frame.recycle() }
+            } finally { decoder.release() }
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
+
     @Test fun deletesFailedVideoPublicationAndPreservesSource() {
         val bytes = videoPayload()
         val original = bytes.clone()
