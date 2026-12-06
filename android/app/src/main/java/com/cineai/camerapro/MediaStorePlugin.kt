@@ -68,6 +68,26 @@ class MediaStorePlugin : Plugin() {
     fun saveMedia(call: PluginCall) {
         val data = call.getString("data")
         if (data.isNullOrEmpty()) { call.reject("MISSING_DATA"); return }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            getPermissionState("legacyStorage") != PermissionState.GRANTED) {
+            requestPermissionForAlias("legacyStorage", call, "legacyCompatibilitySaveCallback")
+            return
+        }
+        publishCompatibilityMedia(call)
+    }
+
+    @PermissionCallback
+    private fun legacyCompatibilitySaveCallback(call: PluginCall) {
+        if (getPermissionState("legacyStorage") != PermissionState.GRANTED) {
+            call.reject("STORAGE_PERMISSION_DENIED")
+            return
+        }
+        publishCompatibilityMedia(call)
+    }
+
+    private fun publishCompatibilityMedia(call: PluginCall) {
+        val data = call.getString("data")
+        if (data.isNullOrEmpty()) { call.reject("MISSING_DATA"); return }
         try {
             val decoded = Base64.decode(data.substringAfter("base64,"), Base64.DEFAULT)
             decoded.inputStream().use { publish(call, it, decoded.size.toLong()) }
