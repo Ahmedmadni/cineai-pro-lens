@@ -71,6 +71,56 @@ class RawMediaPublicationTest {
         } finally { source.delete() }
     }
 
+    @Test fun preservesConflictingSameLengthCaptureAndReusesRecoveredCopy() {
+        val original = File.createTempFile("cineai-collision-old-", ".dng", context.cacheDir)
+        val replacement = File.createTempFile("cineai-collision-new-", ".dng", context.cacheDir)
+        val exportName = "cineai-raw-collision-${UUID.randomUUID()}.dng"
+        val album = "CineAI-Tests"
+        val oldBytes = byteArrayOf(0x49, 0x49, 42, 0, 8, 0, 0, 0) +
+            ByteArray(150001) { (it % 251).toByte() }
+        val newBytes = oldBytes.clone().apply { this[70000] = (this[70000] + 1).toByte() }
+        val created = linkedMapOf<Long, Uri>()
+        fun publish(source: File): Uri {
+            val uri = publishCompletedRawMedia(resolver, context.packageName, source, exportName, album)
+            created[ContentUris.parseId(uri)] = uri
+            return uri
+        }
+        fun read(uri: Uri): ByteArray =
+            checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() }
+        try {
+            original.writeBytes(oldBytes)
+            replacement.writeBytes(newBytes)
+            val first = publish(original)
+            val recovered = publish(replacement)
+            assertNotEquals(ContentUris.parseId(first), ContentUris.parseId(recovered))
+            assertArrayEquals(oldBytes, read(first))
+            assertArrayEquals(newBytes, read(recovered))
+            checkNotNull(resolver.query(recovered, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                null, null, null)).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(exportName.removeSuffix(".dng") + "-recovered-1.dng", cursor.getString(0))
+            }
+            val retried = publish(replacement)
+            assertEquals(ContentUris.parseId(recovered), ContentUris.parseId(retried))
+            assertArrayEquals(oldBytes, read(first))
+            assertArrayEquals(newBytes, read(retried))
+            assertArrayEquals(oldBytes, original.readBytes())
+            assertArrayEquals(newBytes, replacement.readBytes())
+            assertEquals(2, created.size)
+            // Simulate removal of the earlier gallery copy: a gap must not create a duplicate.
+            assertEquals(1, resolver.delete(first, null, null))
+            created.remove(ContentUris.parseId(first))
+            val afterDeletion = publish(replacement)
+            assertEquals(ContentUris.parseId(recovered), ContentUris.parseId(afterDeletion))
+            assertArrayEquals(newBytes, read(afterDeletion))
+            assertEquals(1, created.size)
+        } finally {
+            created.values.forEach { resolver.delete(it, null, null) }
+            original.delete()
+            replacement.delete()
+        }
+    }
+
     @Test fun rejectsEmptyCaptureBeforePublishing() {
         val source = File.createTempFile("cineai-raw-empty-", ".dng", context.cacheDir)
         val exportName = "cineai-raw-empty-${UUID.randomUUID()}.dng"
