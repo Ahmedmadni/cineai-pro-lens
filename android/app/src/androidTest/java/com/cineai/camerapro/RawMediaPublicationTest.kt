@@ -121,6 +121,49 @@ class RawMediaPublicationTest {
         }
     }
 
+    @Test fun concurrentRetriesReuseExactlyOnePublishedCapture() {
+        val source = File.createTempFile("cineai-concurrent-", ".dng", context.cacheDir)
+        val exportName = "cineai-concurrent-${UUID.randomUUID()}.dng"
+        val album = "CineAI-Tests"
+        val bytes = byteArrayOf(0x49, 0x49, 42, 0, 8, 0, 0, 0) +
+            ByteArray(150001) { (it % 251).toByte() }
+        val ready = java.util.concurrent.CountDownLatch(2)
+        val start = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val published = java.util.concurrent.ConcurrentLinkedQueue<Uri>()
+        try {
+            source.writeBytes(bytes)
+            val futures = List(2) {
+                pool.submit(java.util.concurrent.Callable {
+                    ready.countDown()
+                    check(start.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    publishCompletedRawMedia(resolver, context.packageName, source, exportName, album)
+                        .also { published.add(it) }
+                })
+            }
+            assertTrue("Both export workers must be ready", ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            start.countDown()
+            val results = futures.map { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+            assertEquals("Both exports must resolve to the same row",
+                ContentUris.parseId(results[0]), ContentUris.parseId(results[1]))
+            assertArrayEquals(bytes, source.readBytes())
+            assertArrayEquals(bytes, checkNotNull(resolver.openInputStream(results[0])).use { it.readBytes() })
+            val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val selection = "(${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?) AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+            val args = arrayOf(exportName, exportName.removeSuffix(".dng") + "%", "Pictures/$album/")
+            checkNotNull(resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), selection, args, null)).use {
+                assertEquals("Only one published row may exist", 1, it.count)
+            }
+        } finally {
+            start.countDown()
+            pool.shutdownNow()
+            if (pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                published.distinctBy { ContentUris.parseId(it) }.forEach { resolver.delete(it, null, null) }
+                source.delete()
+            }
+        }
+    }
+
     @Test fun rejectsEmptyCaptureBeforePublishing() {
         val source = File.createTempFile("cineai-raw-empty-", ".dng", context.cacheDir)
         val exportName = "cineai-raw-empty-${UUID.randomUUID()}.dng"
