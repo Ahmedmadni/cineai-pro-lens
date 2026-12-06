@@ -1,0 +1,101 @@
+name: Android 9 legacy storage
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-legacy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  legacy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build web bundle + sync Android
+        run: bun run android:sync
+
+      - name: Build debug APK
+        run: bash ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        working-directory: android
+
+      # Scope instrumentation to the app. Unqualified assembleDebugAndroidTest
+      # also builds generated Cordova library tests with unrelated dependencies.
+      - name: Compile app instrumentation APK
+        run: |
+          bash ./gradlew :app:assembleDebugAndroidTest --no-daemon
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+        working-directory: android
+
+      - name: Prepare KVM and storage for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h "$HOME" "$ANDROID_HOME"
+          # These preinstalled toolchains are unused by this Android-only hosted job.
+          for dir in /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift; do
+            if [ -d "$dir" ]; then
+              sudo du -sh "$dir" || true
+              sudo rm -rf -- "$dir"
+            fi
+          done
+          df -h "$HOME" "$ANDROID_HOME"
+          available_kib=$(df -Pk "$HOME" | awk 'NR == 2 {print $4}')
+          if [ "$available_kib" -lt 15728640 ]; then
+            echo "::error::Less than 15 GiB free before emulator SDK installation"
+            exit 1
+          fi
+          test -c /dev/kvm || { echo "::error::KVM device missing on runner"; exit 1; }
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Run app instrumentation tests on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disk-size: 2G
+          disable-linux-hw-accel: false
+          disable-animations: true
+          emulator-boot-timeout: 420
+          # This action executes pre-emulator-launch-script as one shell command.
+          # Keep it on one line; a multiline if block is split into separate sh calls.
+          pre-emulator-launch-script: test "$(df -Pk "$HOME" | awk 'NR == 2 {print $4}')" -ge 9437184
+          script: cd android && bash ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cineai.camerapro.LegacyMediaPublicationTest --no-daemon
+
+      - name: Upload instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-api28-instrumentation-results
+          path: |
+            android/app/build/outputs/androidTest-results/
+            android/app/build/reports/androidTests/
+          if-no-files-found: ignore
+
