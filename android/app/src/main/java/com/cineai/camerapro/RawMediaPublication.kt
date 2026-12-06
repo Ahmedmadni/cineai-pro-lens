@@ -10,6 +10,7 @@ import java.io.File
 
 /** Publish an already completed RAW/JPEG capture, retaining its source for the caller. */
 @RequiresApi(29)
+@Synchronized // Serialize lookup, allocation and verified publication within this process.
 internal fun publishCompletedRawMedia(
     resolver: ContentResolver,
     ownerPackage: String,
