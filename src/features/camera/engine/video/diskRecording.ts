@@ -19,21 +19,43 @@ export async function readRecordingFile(name: string, mime: string): Promise<Blo
   return file.slice(0, file.size, mime);
 }
 
-/** Sequential writer: release each chunk once written and bound the pending queue. */
+/** The soft limit requests a clean stop; the hard limit rejects the recording
+ * rather than publishing a truncated container. This bounds queued Blob bytes,
+ * not the encoder's internal buffers, JS heap, or a single incoming Blob.
+ */
+export const WRITE_BACKLOG_ERROR = "RECORDING_WRITE_BACKLOG_EXCEEDED";
+
+/** Sequential writer: release each chunk once written and bound retained pending bytes. */
 export class DiskChunkQueue {
   private tail: Promise<void> = Promise.resolve();
   private pending = 0;
   private failure: unknown;
   private hasFailed = false;
   private closed = false;
-  constructor(private writer: { write(data: Blob): Promise<void> }, private limit = QUEUE_LIMIT, private onFailure?: (error: unknown) => void) {}
+  constructor(private writer: { write(data: Blob): Promise<void> }, private limit = QUEUE_LIMIT, private onFailure?: (error: unknown) => void) {
+    if (!Number.isSafeInteger(limit) || limit <= 0 || limit > Number.MAX_SAFE_INTEGER / 4) {
+      throw new RangeError("INVALID_RECORDING_QUEUE_LIMIT");
+    }
+  }
+  private fail(error: unknown) {
+    if (this.hasFailed) return;
+    this.hasFailed = true;
+    this.failure = error;
+    try { this.onFailure?.(error); } catch { /* preserve first storage failure */ }
+  }
   append(chunk: Blob): boolean {
     if (this.closed || !chunk.size) return false;
     if (this.hasFailed) return true;
+    // Allow final encoder chunks beyond the soft stop threshold, but never
+    // retain an unbounded backlog. Failure must invalidate the whole export.
+    if (chunk.size > this.limit * 4 - this.pending) {
+      this.fail(new Error(WRITE_BACKLOG_ERROR));
+      return true;
+    }
     this.pending += chunk.size;
     this.tail = this.tail.then(async () => {
       try { if (!this.hasFailed) await this.writer.write(chunk); }
-      catch (error) { this.hasFailed = true; this.failure = error; try { this.onFailure?.(error); } catch { /* preserve storage failure */ } }
+      catch (error) { this.fail(error); }
       finally { this.pending -= chunk.size; }
     });
     return this.pending >= this.limit;

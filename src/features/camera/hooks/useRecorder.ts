@@ -2,7 +2,7 @@ import { prepareRecordingAudio, normalizeAudioMode, type RecordingAudioMode } fr
 import { ActiveRecordingClock, sourceMetrics, type SourceMetrics } from "../engine/video/recordingMetrics";
 import { writeRecovery, holdRecovery, releaseRecovery } from "../engine/video/recoveryJournal";
 import { captureRepository } from "../engine/gallery/captureRepository";
-import { openDiskRecording } from "../engine/video/diskRecording";
+import { openDiskRecording, WRITE_BACKLOG_ERROR } from "../engine/video/diskRecording";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppLifecycle } from "@/features/platform/native";
 import type { Capture, Mode } from "../types";
@@ -76,9 +76,11 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource,
     const requestedAudio = normalizeAudioMode(argsRef.current.audioMode);
     // Open before recording, so unsupported OPFS can safely fall back to RAM.
     let owner: MediaRecorder | null = null;
-    const disk = await openDiskRecording(() => {
+    const disk = await openDiskRecording(error => {
       if (!owner || recorderRef.current !== owner) return;
-      if (mounted.current) setRecordingError("تعذرت كتابة الفيديو على التخزين المحلي");
+      if (mounted.current) setRecordingError(error instanceof Error && error.message === WRITE_BACKLOG_ERROR
+        ? "تجاوز تراكم بيانات الفيديو الحد الآمن؛ لم يتم حفظ تسجيل ناقص."
+        : "تعذرت كتابة الفيديو على التخزين المحلي");
       try { if (owner.state !== "inactive") owner.stop(); clearTimer(); }
       catch { discardRef.current?.(); reset(owner); }
     }).catch(() => null);
@@ -182,11 +184,13 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource,
               journaled = writeRecovery({ id, localFile: disk.name, bytes, mime, ...session.metadata });
             }) : session.finish(active.mimeType);
           }
-          catch {
+          catch (error) {
             releaseRecovery(id);
             const current = recorderRef.current === active;
             reset(active);
-            if (mounted.current && current) setRecordingError("تعذر إنهاء كتابة الفيديو على التخزين المحلي");
+            if (mounted.current && current) setRecordingError(error instanceof Error && error.message === WRITE_BACKLOG_ERROR
+              ? "تجاوز تراكم بيانات الفيديو الحد الآمن؛ لم يتم حفظ تسجيل ناقص."
+              : "تعذر إنهاء كتابة الفيديو على التخزين المحلي");
             return;
           }
           const current = recorderRef.current === active;
