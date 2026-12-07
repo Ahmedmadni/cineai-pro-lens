@@ -17,11 +17,11 @@ export function useDeviceTilt(enabled: boolean): Tilt {
   const [tilt, setTilt] = useState<Tilt>(DEFAULT);
 
   useEffect(() => {
-    if (!enabled || typeof window === "undefined") return;
+    if (!enabled || typeof window === "undefined" || typeof DeviceOrientationEvent === "undefined") { setTilt(DEFAULT); return; }
     let cancelled = false;
 
     const handle = (e: DeviceOrientationEvent) => {
-      if (cancelled) return;
+      if (cancelled || document.hidden) return;
       const gamma = e.gamma ?? 0; // left/right roll
       const beta = e.beta ?? 0;   // front/back pitch
       setTilt({
@@ -32,18 +32,19 @@ export function useDeviceTilt(enabled: boolean): Tilt {
       });
     };
 
-    const attach = () => window.addEventListener("deviceorientation", handle);
+    const attach = () => { if (!cancelled) window.addEventListener("deviceorientation", handle); };
 
     // iOS 13+ requires explicit permission via user gesture.
     const anyDOE = DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<"granted" | "denied">;
     };
-    if (typeof anyDOE.requestPermission === "function") {
-      const onGesture = () => {
+    const onGesture = () => {
+      if (cancelled) return;
         anyDOE.requestPermission!().then((s) => { if (s === "granted") attach(); }).catch(() => {});
         window.removeEventListener("touchend", onGesture);
         window.removeEventListener("click", onGesture);
-      };
+    };
+    if (typeof anyDOE.requestPermission === "function") {
       window.addEventListener("touchend", onGesture, { once: true });
       window.addEventListener("click", onGesture, { once: true });
     } else {
@@ -53,6 +54,8 @@ export function useDeviceTilt(enabled: boolean): Tilt {
     return () => {
       cancelled = true;
       window.removeEventListener("deviceorientation", handle);
+      window.removeEventListener("touchend", onGesture);
+      window.removeEventListener("click", onGesture);
     };
   }, [enabled]);
 
