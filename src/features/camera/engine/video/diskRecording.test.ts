@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { DiskChunkQueue, isRecordingFile, WRITE_BACKLOG_ERROR } from "./diskRecording";
+import { describe, expect, it, vi } from "vitest";
+import { DiskChunkQueue, isRecordingFile, WRITE_BACKLOG_ERROR, WRITE_TIMEOUT_ERROR, FINALIZE_TIMEOUT_ERROR, STORAGE_TIMEOUT_MS, openDiskRecording } from "./diskRecording";
 describe("file-backed recording queue", () => {
   it("writes in order and signals backlog without dropping the final chunk", async () => {
     const chunks: string[] = [];
@@ -82,8 +82,8 @@ it("releases written byte budget for later chunks", async () => {
   } }, 4);
   expect(queue.append(new Blob(["1234567890123456"]))).toBe(true);
   await wrote;
-  // Allow the writer continuation to release the pending byte accounting.
-  await Promise.resolve();
+  // Allow all promise continuations to release the pending byte accounting.
+  await new Promise(resolve => setTimeout(resolve, 0));
   expect(queue.append(new Blob(["a"]))).toBe(false);
   await queue.drain();
   expect(writes).toEqual([16, 1]);
@@ -93,4 +93,112 @@ it("rejects invalid queue limits", () => {
   for (const limit of [0, -1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER]) {
     expect(() => new DiskChunkQueue({ async write() {} }, limit)).toThrow(RangeError);
   }
+});
+
+it("times out an unresponsive write, skips queued chunks and preserves first failure", async () => {
+  vi.useFakeTimers();
+  try {
+    let rejectLate!: (error: Error) => void;
+    const stalled = new Promise<void>((_, reject) => { rejectLate = reject; });
+    const writer = { write: vi.fn(() => stalled) };
+    const notify = vi.fn();
+    const queue = new DiskChunkQueue(writer, 100, notify, 50);
+    queue.append(new Blob(["a"]));
+    queue.append(new Blob(["b"]));
+    const result = queue.drain().catch(error => error);
+    await vi.advanceTimersByTimeAsync(50);
+    const error = await result;
+    expect(error).toEqual(new Error(WRITE_TIMEOUT_ERROR));
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(writer.write).toHaveBeenCalledTimes(1);
+    rejectLate(new Error("late write rejection"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
+
+it("does not time out a successful write later", async () => {
+  vi.useFakeTimers();
+  try {
+    const notify = vi.fn();
+    const queue = new DiskChunkQueue({ async write() {} }, 100, notify, 50);
+    queue.append(new Blob(["a"]));
+    await queue.drain();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(notify).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
+
+function mockStorage(writer: { write: (blob: Blob) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> }) {
+  const handle = { createWritable: vi.fn(async () => writer), getFile: vi.fn(async () => new Blob(["a"])) };
+  const root = { getFileHandle: vi.fn(async () => handle), removeEntry: vi.fn(async () => {}) };
+  vi.stubGlobal("navigator", { storage: { getDirectory: async () => root } });
+  vi.stubGlobal("crypto", { randomUUID: () => "12345678-1234-1234-1234-123456789012" });
+  return { root, handle };
+}
+
+it("preserves journal and staging file when commit times out", async () => {
+  vi.useFakeTimers();
+  try {
+    let closeLate!: () => void;
+    const writer = {
+      write: vi.fn(async () => {}),
+      close: vi.fn(() => new Promise<void>(resolve => { closeLate = resolve; })),
+      abort: vi.fn(async () => {}),
+    };
+    const { root, handle } = mockStorage(writer);
+    const recording = await openDiskRecording();
+    recording.append(new Blob(["a"], { type: "video/mp4" }));
+    const journal = vi.fn();
+    const result = recording.finish("video/mp4", journal).catch(error => error);
+    await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT_MS);
+    expect(await result).toEqual(new Error(FINALIZE_TIMEOUT_ERROR));
+    expect(journal).toHaveBeenCalledWith(1, "video/mp4");
+    expect(writer.close).toHaveBeenCalledTimes(1);
+    expect(writer.abort).not.toHaveBeenCalled();
+    expect(root.removeEntry).not.toHaveBeenCalled();
+    expect(handle.getFile).not.toHaveBeenCalled();
+    closeLate();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(root.removeEntry).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
+it("returns after a stalled write and abort without deleting an uncertain file", async () => {
+  vi.useFakeTimers();
+  try {
+    const writer = {
+      write: vi.fn(() => new Promise<void>(() => {})),
+      close: vi.fn(async () => {}),
+      abort: vi.fn(() => new Promise<void>(() => {})),
+    };
+    const { root } = mockStorage(writer);
+    const recording = await openDiskRecording();
+    recording.append(new Blob(["a"]));
+    const result = recording.finish("video/mp4").catch(error => error);
+    await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT_MS + 5_000);
+    expect(await result).toEqual(new Error(WRITE_TIMEOUT_ERROR));
+    expect(writer.close).not.toHaveBeenCalled();
+    expect(writer.abort).toHaveBeenCalledTimes(1);
+    expect(root.removeEntry).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
+it("cleans only uncommitted files after confirmed abort", async () => {
+  const writer = {
+    write: vi.fn(async () => { throw new Error("disk full"); }),
+    close: vi.fn(async () => {}),
+    abort: vi.fn(async () => {}),
+  };
+  try {
+    const { root } = mockStorage(writer);
+    const recording = await openDiskRecording();
+    recording.append(new Blob(["a"]));
+    await expect(recording.finish("video/mp4")).rejects.toThrow("disk full");
+    expect(writer.close).not.toHaveBeenCalled();
+    expect(writer.abort).toHaveBeenCalledTimes(1);
+    expect(root.removeEntry).toHaveBeenCalledWith(recording.name);
+  } finally { vi.unstubAllGlobals(); }
 });

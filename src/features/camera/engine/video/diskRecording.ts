@@ -24,6 +24,25 @@ export async function readRecordingFile(name: string, mime: string): Promise<Blo
  * not the encoder's internal buffers, JS heap, or a single incoming Blob.
  */
 export const WRITE_BACKLOG_ERROR = "RECORDING_WRITE_BACKLOG_EXCEEDED";
+export const WRITE_TIMEOUT_ERROR = "RECORDING_WRITE_TIMEOUT";
+export const FINALIZE_TIMEOUT_ERROR = "RECORDING_FINALIZE_TIMEOUT";
+export const STORAGE_TIMEOUT_MS = 30_000;
+const CLEANUP_TIMEOUT_MS = 5_000;
+
+/** Bound the application's wait, not the underlying filesystem operation.
+ * A late resolution or rejection is observed by the race and never retries a write.
+ */
+async function withDeadline<T>(operation: () => Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    });
+    return await Promise.race([Promise.resolve().then(operation), deadline]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 /** Sequential writer: release each chunk once written and bound retained pending bytes. */
 export class DiskChunkQueue {
@@ -32,9 +51,12 @@ export class DiskChunkQueue {
   private failure: unknown;
   private hasFailed = false;
   private closed = false;
-  constructor(private writer: { write(data: Blob): Promise<void> }, private limit = QUEUE_LIMIT, private onFailure?: (error: unknown) => void) {
+  constructor(private writer: { write(data: Blob): Promise<void> }, private limit = QUEUE_LIMIT, private onFailure?: (error: unknown) => void, private writeTimeoutMs = STORAGE_TIMEOUT_MS) {
     if (!Number.isSafeInteger(limit) || limit <= 0 || limit > Number.MAX_SAFE_INTEGER / 4) {
       throw new RangeError("INVALID_RECORDING_QUEUE_LIMIT");
+    }
+    if (!Number.isSafeInteger(writeTimeoutMs) || writeTimeoutMs <= 0 || writeTimeoutMs > 2_147_483_647) {
+      throw new RangeError("INVALID_RECORDING_WRITE_TIMEOUT");
     }
   }
   private fail(error: unknown) {
@@ -54,7 +76,7 @@ export class DiskChunkQueue {
     }
     this.pending += chunk.size;
     this.tail = this.tail.then(async () => {
-      try { if (!this.hasFailed) await this.writer.write(chunk); }
+      try { if (!this.hasFailed) await withDeadline(() => this.writer.write(chunk), this.writeTimeoutMs, WRITE_TIMEOUT_ERROR); }
       catch (error) { this.fail(error); }
       finally { this.pending -= chunk.size; }
     });
@@ -80,6 +102,14 @@ export async function openDiskRecording(onFailure?: (error: unknown) => void) {
   }
   const queue = new DiskChunkQueue(writer, QUEUE_LIMIT, onFailure);
   let bytes = 0, mime = "", settled = false;
+  const abortUncommitted = async () => {
+    // A timed-out or rejected abort does not establish that the writer stopped.
+    // Leave the unique staging file untouched in that case.
+    try {
+      await withDeadline(() => writer.abort(), CLEANUP_TIMEOUT_MS, FINALIZE_TIMEOUT_ERROR);
+    } catch { return; }
+    await withDeadline(() => root.removeEntry(name), CLEANUP_TIMEOUT_MS, FINALIZE_TIMEOUT_ERROR).catch(() => {});
+  };
   return {
     name,
     append(chunk: Blob) {
@@ -97,14 +127,14 @@ export async function openDiskRecording(onFailure?: (error: unknown) => void) {
         if (!bytes) throw new Error("EMPTY_RECORDING");
         beforeCommit?.(bytes, mime || fallback);
         commitAttempted = true;
-        await writer.close();
-        const blob = await readRecordingFile(name, mime || fallback);
+        await withDeadline(() => writer.close(), STORAGE_TIMEOUT_MS, FINALIZE_TIMEOUT_ERROR);
+        const blob = await withDeadline(() => readRecordingFile(name, mime || fallback), STORAGE_TIMEOUT_MS, FINALIZE_TIMEOUT_ERROR);
         if (!bytes || blob.size !== bytes) throw new Error("INCOMPLETE_RECORDING");
         return blob;
       } catch (error) {
-        await writer.abort().catch(() => {});
-        // Once close is attempted the commit outcome can be uncertain. Preserve the file and journal.
-        if (!commitAttempted) await root.removeEntry(name).catch(() => {});
+        // Once close is attempted, preserve the file and journal. A close
+        // timeout can still resolve later; do not race it with abort/delete.
+        if (!commitAttempted) await abortUncommitted();
         throw error;
       }
     },
@@ -112,8 +142,7 @@ export async function openDiskRecording(onFailure?: (error: unknown) => void) {
       if (settled) return;
       settled = true;
       await queue.drain().catch(() => {});
-      await writer.abort().catch(() => {});
-      await root.removeEntry(name).catch(() => {});
+      await abortUncommitted();
     },
   };
 }
