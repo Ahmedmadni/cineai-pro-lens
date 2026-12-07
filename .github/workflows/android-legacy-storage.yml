@@ -15,7 +15,7 @@ concurrency:
 jobs:
   legacy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -87,7 +87,7 @@ jobs:
           # This action executes pre-emulator-launch-script as one shell command.
           # Keep it on one line; a multiline if block is split into separate sh calls.
           pre-emulator-launch-script: test "$(df -Pk "$HOME" | awk 'NR == 2 {print $4}')" -ge 9437184
-          script: cd android && bash ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cineai.camerapro.LegacyMediaPublicationTest --no-daemon
+          script: bash scripts/test-legacy-storage.sh
 
       - name: Upload instrumentation diagnostics
         if: always()
@@ -97,5 +97,6 @@ jobs:
           path: |
             android/app/build/outputs/androidTest-results/
             android/app/build/reports/androidTests/
+            android/legacy-storage-results/
           if-no-files-found: ignore
 
