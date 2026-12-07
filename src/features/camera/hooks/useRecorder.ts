@@ -2,7 +2,7 @@ import { prepareRecordingAudio, normalizeAudioMode, type RecordingAudioMode } fr
 import { ActiveRecordingClock, sourceMetrics, type SourceMetrics } from "../engine/video/recordingMetrics";
 import { writeRecovery, holdRecovery, releaseRecovery } from "../engine/video/recoveryJournal";
 import { captureRepository } from "../engine/gallery/captureRepository";
-import { openDiskRecording, WRITE_BACKLOG_ERROR } from "../engine/video/diskRecording";
+import { openDiskRecording, WRITE_BACKLOG_ERROR, WRITE_TIMEOUT_ERROR, FINALIZE_TIMEOUT_ERROR } from "../engine/video/diskRecording";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppLifecycle } from "@/features/platform/native";
 import type { Capture, Mode } from "../types";
@@ -19,6 +19,14 @@ type Args = {
   createSource?: (source: MediaStream, onEnded: () => void) => RecordingSource;
   onCapture: (c: Capture) => void;
 };
+
+function storageErrorMessage(error: unknown, fallback: string) {
+  const code = error instanceof Error ? error.message : "";
+  if (code === WRITE_BACKLOG_ERROR) return "تجاوز تراكم بيانات الفيديو الحد الآمن؛ لم يتم حفظ تسجيل ناقص.";
+  if (code === WRITE_TIMEOUT_ERROR) return "توقفت استجابة التخزين أثناء الكتابة؛ لم يتم اعتماد التسجيل.";
+  if (code === FINALIZE_TIMEOUT_ERROR) return "انتهت مهلة إنهاء حفظ الفيديو؛ تحقق من إمكانية استعادته لاحقًا.";
+  return fallback;
+}
 
 export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource, audioMode = "raw" }: Args) {
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -78,9 +86,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource,
     let owner: MediaRecorder | null = null;
     const disk = await openDiskRecording(error => {
       if (!owner || recorderRef.current !== owner) return;
-      if (mounted.current) setRecordingError(error instanceof Error && error.message === WRITE_BACKLOG_ERROR
-        ? "تجاوز تراكم بيانات الفيديو الحد الآمن؛ لم يتم حفظ تسجيل ناقص."
-        : "تعذرت كتابة الفيديو على التخزين المحلي");
+      if (mounted.current) setRecordingError(storageErrorMessage(error, "تعذرت كتابة الفيديو على التخزين المحلي"));
       try { if (owner.state !== "inactive") owner.stop(); clearTimer(); }
       catch { discardRef.current?.(); reset(owner); }
     }).catch(() => null);
@@ -188,9 +194,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource,
             releaseRecovery(id);
             const current = recorderRef.current === active;
             reset(active);
-            if (mounted.current && current) setRecordingError(error instanceof Error && error.message === WRITE_BACKLOG_ERROR
-              ? "تجاوز تراكم بيانات الفيديو الحد الآمن؛ لم يتم حفظ تسجيل ناقص."
-              : "تعذر إنهاء كتابة الفيديو على التخزين المحلي");
+            if (mounted.current && current) setRecordingError(storageErrorMessage(error, "تعذر إنهاء كتابة الفيديو على التخزين المحلي"));
             return;
           }
           const current = recorderRef.current === active;
