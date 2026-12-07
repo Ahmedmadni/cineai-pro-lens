@@ -19,6 +19,7 @@ type Props = {
   batteryPct: number | null;
   charging: boolean;
   thermal: "nominal" | "fair" | "serious" | "critical";
+  thermalSource?: "system" | "estimate";
   lutName: string | null;
   colorProfile: ColorProfile;
   stabilization: StabilizationMode;
@@ -97,7 +98,7 @@ export function CinematicHUD(p: Props) {
           </span>
         )}
         <span className={`flex items-center gap-1 ${thermalColor[p.thermal]}`}>
-          <Thermometer className="h-3 w-3" />تقدير: {thermalLabel(p.thermal)}
+          <Thermometer className="h-3 w-3" />{p.thermalSource === "system" ? "النظام:" : "تقدير:"} {thermalLabel(p.thermal)}
         </span>
       </div>
 
