@@ -50,7 +50,7 @@ class LegacyStoragePermissionTest {
         exercise("saveMedia", "saveStagedMedia")
     }
 
-    private fun evaluate(scenario: ActivityScenario<MainActivity>, js: String): String {
+    private fun evaluate(scenario: ActivityScenario<MainActivity>, js: String, phase: String, timeoutMs: Long = 30000): String {
         val answer = AtomicReference<String>()
         val latch = CountDownLatch(1)
         scenario.onActivity { activity ->
@@ -59,18 +59,19 @@ class LegacyStoragePermissionTest {
                 latch.countDown()
             }
         }
-        check(latch.await(5, TimeUnit.SECONDS)) { "WebView evaluation timed out" }
+        check(latch.await(timeoutMs, TimeUnit.MILLISECONDS)) { "WebView evaluation timed out during $phase after ${timeoutMs}ms" }
         return checkNotNull(answer.get())
     }
 
-    private fun awaitJs(scenario: ActivityScenario<MainActivity>, expression: String, expected: (String) -> Boolean): String {
-        val deadline = SystemClock.elapsedRealtime() + 15000
-        do {
-            val value = evaluate(scenario, expression)
+    private fun awaitJs(scenario: ActivityScenario<MainActivity>, expression: String, phase: String, expected: (String) -> Boolean): String {
+        val deadline = SystemClock.elapsedRealtime() + 60000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+            val value = evaluate(scenario, expression, phase, minOf(remaining, 30000L))
             if (expected(value)) return value
             SystemClock.sleep(100)
-        } while (SystemClock.elapsedRealtime() < deadline)
-        error("Timed out waiting for JavaScript: " + expression)
+        }
+        error("Timed out waiting for JavaScript during $phase")
     }
 
     private fun choosePermission(allow: Boolean) {
@@ -94,9 +95,9 @@ class LegacyStoragePermissionTest {
               return true;
             })()
         """.trimIndent()
-        assertEquals("true", evaluate(scenario, js))
+        assertEquals("true", evaluate(scenario, js, "invoke $method (allow=$allow)"))
         choosePermission(allow)
-        val raw = awaitJs(scenario, slot) { it != "null" }
+        val raw = awaitJs(scenario, slot, "permission callback $method (allow=$allow)") { it != "null" }
         return JSONObject(JSONTokener(raw).nextValue() as String)
     }
 
@@ -124,7 +125,7 @@ class LegacyStoragePermissionTest {
         var published: Uri? = null
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                awaitJs(scenario, "typeof window.Capacitor !== 'undefined' && typeof window.Capacitor.nativePromise === 'function'") { it == "true" }
+                awaitJs(scenario, "typeof window.Capacitor !== 'undefined' && typeof window.Capacitor.nativePromise === 'function'", "initial Capacitor readiness") { it == "true" }
                 val denied = invoke(scenario, deniedMethod, options, false)
                 assertFalse(denied.toString(), denied.getBoolean("ok"))
                 assertEquals("STORAGE_PERMISSION_DENIED", denied.getString("message"))

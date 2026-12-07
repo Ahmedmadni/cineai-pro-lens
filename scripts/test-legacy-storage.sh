@@ -5,6 +5,10 @@ set -euo pipefail
 [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 28 ]]
 cd android
 package=com.cineai.camerapro.debug
+# Record the actual WebView provider and boot state before instrumentation.
+mkdir -p legacy-storage-results
+adb shell dumpsys webviewupdate > legacy-storage-results/webview-provider.txt
+adb shell getprop > legacy-storage-results/device-properties.txt
 run_case() {
   local selector="$1" label="$2" status=0
   # Never reset a physical device or a production package. Gradle may already
@@ -12,8 +16,12 @@ run_case() {
   if adb shell pm path "$package" | grep -q '^package:'; then
     adb shell pm clear "$package" | grep -q Success
   fi
-  bash ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$selector" --no-daemon || status=$?
   mkdir -p "legacy-storage-results/$label"
+  # Keep per-case renderer/ANR diagnostics even if the test fails.
+  adb logcat -c
+  bash ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$selector" --no-daemon || status=$?
+  adb logcat -d -v threadtime > "legacy-storage-results/$label/logcat.txt" || true
+  adb shell dumpsys activity activities > "legacy-storage-results/$label/activities.txt" || true
   for dir in app/build/outputs/androidTest-results app/build/reports/androidTests; do
     if [[ -d "$dir" ]]; then cp -R "$dir" "legacy-storage-results/$label/"; fi
   done
