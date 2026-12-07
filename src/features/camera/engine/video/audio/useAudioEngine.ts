@@ -1,5 +1,6 @@
 // Milestone 4 — React binding for AudioEngine.
 import { useEffect, useRef, useState } from "react";
+import { startVisibleSampler } from "../../../hooks/visibleSampler";
 import { AudioEngine, detectMic, type AudioEngineOptions, type AudioMeterFrame, type MicInfo } from "./AudioEngine";
 
 const DEFAULT_OPTS: AudioEngineOptions = {
@@ -30,8 +31,8 @@ export function useAudioEngine(stream: MediaStream | null, enabled: boolean, opt
     setLatencyMs(eng.latencyMs());
     let alive = true;
     void detectMic(stream).then(value => { if (alive) setMic(value); }).catch(() => {});
-    const timer = setInterval(() => { if (alive && !document.hidden) setMeter(eng.meter()); }, 100);
-    return () => { alive = false; clearInterval(timer); eng.detach(); engineRef.current = null; };
+    const stopSampling = startVisibleSampler(document, () => { if (alive) setMeter(eng.meter()); }, 100);
+    return () => { alive = false; stopSampling(); eng.detach(); engineRef.current = null; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stream, enabled]);
 
