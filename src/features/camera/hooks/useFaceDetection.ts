@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { startVisibleSampler } from "./visibleSampler";
+import { useEffect, useState } from "react";
 
 export type FaceLandmark = { type: string; locations: { x: number; y: number }[] };
 export type DetectedFace = {
@@ -35,7 +36,6 @@ export function useFaceDetection(
   const [supported, setSupported] = useState<boolean>(
     typeof window !== "undefined" && !!window.FaceDetector,
   );
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     if (!enabled) { setFaces([]); return; }
@@ -43,26 +43,26 @@ export function useFaceDetection(
     setSupported(true);
 
     let cancelled = false;
-    let inFlight = false;
-    const detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 4 });
-    if (!canvasRef.current) canvasRef.current = document.createElement("canvas");
-    const canvas = canvasRef.current;
+    let detector: InstanceType<FaceDetectorCtor>;
+    try { detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 4 }); }
+    catch { setSupported(false); return; }
+    // Each effect owns its canvas; an earlier async detector cannot share it.
+    const canvas = document.createElement("canvas");
     canvas.width = 320; canvas.height = 240;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
 
     const tick = async () => {
-      if (cancelled || inFlight || document.hidden) return;
+      if (cancelled || document.hidden) return;
       const v = videoRef.current;
       if (!v || !v.videoWidth || v.readyState < 2) return;
-      inFlight = true;
       const vw = v.videoWidth, vh = v.videoHeight;
       canvas.width = 320;
       canvas.height = Math.round((vh / vw) * 320);
       try {
         ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
         const found = await detector.detect(canvas);
-        if (cancelled) return;
+        if (cancelled || document.hidden || videoRef.current !== v) return;
         const normalized: DetectedFace[] = found.map((f) => {
           const b = f.boundingBox;
           const eyes = f.landmarks?.find((l) => l.type === "eye")?.locations.map((p) => ({
@@ -81,13 +81,11 @@ export function useFaceDetection(
         setFaces(normalized);
       } catch {
         /* swallow per-frame errors */
-      } finally {
-        inFlight = false;
       }
     };
 
-    const id = window.setInterval(() => { void tick(); }, Math.max(100, 1000 / fps));
-    return () => { cancelled = true; clearInterval(id); };
+    const stop = startVisibleSampler(document, tick, Math.max(100, 1000 / fps));
+    return () => { cancelled = true; stop(); };
   }, [videoRef, enabled, fps]);
 
   return { faces, supported };

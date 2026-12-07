@@ -1,3 +1,4 @@
+import { startVisibleSampler } from "./visibleSampler";
 import { useEffect, useRef, useState } from "react";
 
 /** Samples the video element at a reduced size and returns RGB histograms (256 buckets each). */
@@ -16,10 +17,9 @@ export function useHistogram(
     canvas.width = 96; canvas.height = 54;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
-    let id = 0;
     const tick = () => {
       const v = videoRef.current;
-      if (v && v.videoWidth) {
+      if (v && v.videoWidth && v.readyState >= 2) {
         ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
         const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
         const r = new Array(256).fill(0), g = new Array(256).fill(0), b = new Array(256).fill(0);
@@ -31,8 +31,7 @@ export function useHistogram(
         setData({ r, g, b, max });
       }
     };
-    id = window.setInterval(tick, Math.max(50, 1000 / fps));
-    return () => clearInterval(id);
+    return startVisibleSampler(document, tick, Math.max(50, 1000 / fps));
   }, [videoRef, enabled, fps]);
 
   return data;
