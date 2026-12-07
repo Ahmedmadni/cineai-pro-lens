@@ -14,6 +14,8 @@ import android.util.Range
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.Surface
@@ -78,6 +80,37 @@ class NativeVideoActivity : AppCompatActivity() {
     private var paused = false
     private var closeAfterSave = false
     private var generation = 0
+    private lateinit var thermalLabel: TextView
+    private var thermalStatus: Int? = null
+    private var thermalStopped = false
+    private val thermalHandler = Handler(Looper.getMainLooper())
+    private val thermalPoll = object : Runnable {
+        override fun run() {
+            refreshThermal()
+            thermalHandler.postDelayed(this, 5_000)
+        }
+    }
+
+    private fun refreshThermal() {
+        thermalStatus = ThermalPolicy.read(this)
+        thermalLabel.text = when {
+            thermalStatus == null -> "الحالة الحرارية: غير متاحة"
+            ThermalPolicy.shouldStop(thermalStatus) -> "ضغط حراري حرج — انتظر انخفاض الحرارة"
+            thermalStatus == 3 -> "ضغط حراري مرتفع — خفّض الجودة قبل التسجيل التالي"
+            else -> "الحالة الحرارية: " + if (thermalStatus == 0) "طبيعية" else "ضغط خفيف أو متوسط"
+        }
+        if (ThermalPolicy.shouldStop(thermalStatus) && recording != null && !stopping) {
+            thermalStopped = true
+            stopVideo()
+        }
+        refreshButtons()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        thermalHandler.removeCallbacks(thermalPoll)
+        thermalHandler.post(thermalPoll)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,7 +134,9 @@ class NativeVideoActivity : AppCompatActivity() {
             scaleType = PreviewView.ScaleType.FIT_CENTER
         }
         savedDetails = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f; gravity = Gravity.CENTER }
+        thermalLabel = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f; gravity = Gravity.CENTER }
         root.addView(status)
+        root.addView(thermalLabel)
         root.addView(savedDetails)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val settings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -356,6 +391,11 @@ class NativeVideoActivity : AppCompatActivity() {
     @SuppressLint("MissingPermission")
     private fun startVideo() {
         if (starting || stopping || recording != null || !streaming || isFinishing) return
+        refreshThermal()
+        if (ThermalPolicy.shouldStop(thermalStatus)) {
+            status.text = "التسجيل غير متاح أثناء الضغط الحراري الحرج"
+            return
+        }
         val capture = video ?: return
         if (audio && !granted(Manifest.permission.RECORD_AUDIO)) {
             audio = false
@@ -363,6 +403,7 @@ class NativeVideoActivity : AppCompatActivity() {
             refreshButtons()
             return
         }
+        thermalStopped = false
         starting = true
         val owner = ++generation
         savedDetails.text = ""
@@ -405,7 +446,7 @@ class NativeVideoActivity : AppCompatActivity() {
             paused = false
             pausePending = false
             if (isDestroyed || isFinishing) return
-            status.text = if (usable) "تم حفظ الفيديو في معرض الهاتف"
+            status.text = if (usable) { if (thermalStopped) "تم حفظ الفيديو بعد الإيقاف الوقائي الحراري" else "تم حفظ الفيديو في معرض الهاتف" }
                 else "لم يكتمل التسجيل (رمز ${event.error})؛ قد يوجد ملف غير مكتمل في المعرض"
             refreshButtons()
             if (usable && !closeAfterSave) inspectSavedVideo(uri, owner)
@@ -501,7 +542,7 @@ class NativeVideoActivity : AppCompatActivity() {
         val active = recording ?: return
         if (stopping) return
         stopping = true
-        status.text = "جارٍ إنهاء الملف…"
+        status.text = if (thermalStopped) "ضغط حراري حرج؛ جارٍ إنهاء الملف بأمان…" else "جارٍ إنهاء الملف…"
         refreshButtons()
         try { active.stop() } catch (_: Exception) {
             runCatching { active.close() }
@@ -519,7 +560,7 @@ class NativeVideoActivity : AppCompatActivity() {
     private fun refreshButtons() {
         val active = recording != null
         recordButton.text = if (active) "إنهاء" else "تسجيل"
-        recordButton.isEnabled = !stopping && (active || (!starting && streaming && video != null))
+        recordButton.isEnabled = !stopping && (active || (!starting && streaming && video != null && !ThermalPolicy.shouldStop(thermalStatus)))
         pauseButton.text = if (paused) "استئناف" else "إيقاف مؤقت"
         pauseButton.isEnabled = active && !starting && !stopping && !pausePending
         micButton.text = if (audio) "الصوت: مفعّل" else "الصوت: مغلق"
@@ -548,11 +589,13 @@ class NativeVideoActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        thermalHandler.removeCallbacks(thermalPoll)
         stopVideo()
         super.onStop()
     }
 
     override fun onDestroy() {
+        thermalHandler.removeCallbacks(thermalPoll)
         recording?.let { runCatching { it.close() } }
         provider?.unbindAll()
         super.onDestroy()

@@ -12,6 +12,7 @@ type Props = {
   batteryPct: number | null;
   charging: boolean;
   thermal: "nominal" | "fair" | "serious" | "critical";
+  thermalSource?: "system" | "estimate";
 };
 
 function fmtTime(seconds: number) {
@@ -75,7 +76,7 @@ export function RecordingHUD(p: Props) {
           </span>
         )}
         <span className={`flex items-center gap-1 ${thermalColor[p.thermal]}`}>
-          <Thermometer className="h-3 w-3" /> تقدير:
+          <Thermometer className="h-3 w-3" /> {p.thermalSource === "system" ? "النظام:" : "تقدير:"}
           {p.thermal === "nominal" ? "طبيعي" : p.thermal === "fair" ? "دافئ" : p.thermal === "serious" ? "حار" : "حرج"}
         </span>
       </div>

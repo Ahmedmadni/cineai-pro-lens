@@ -251,6 +251,16 @@ export function CameraScreen() {
 
   // Wave B: recording metrics + scene assistant
   const storage = useStorageBattery(recording, elapsed, effectiveFps);
+  const thermalStopRequested = useRef(false);
+  useEffect(() => {
+    if (!recording) { thermalStopRequested.current = false; return; }
+    // Never terminate a clip based solely on the fallback estimate.
+    if (storage.thermalSource === "system" && storage.thermal === "critical" && !thermalStopRequested.current) {
+      thermalStopRequested.current = true;
+      setCaptureError("ضغط حراري حرج؛ جارٍ إنهاء التسجيل لحفظ الجزء المكتمل. اترك الجهاز يبرد.");
+      stopRec();
+    }
+  }, [recording, storage.thermalSource, storage.thermal, stopRec]);
   const assistant = useSceneAssistant({
     enabled: settings.sceneAssistant && ready,
     mode: settings.mode,
@@ -842,6 +852,7 @@ export function CameraScreen() {
                 batteryPct={storage.batteryPct}
                 charging={storage.charging}
                 thermal={storage.thermal}
+                thermalSource={storage.thermalSource}
                 lutName={activeLut?.name ?? null}
                 colorProfile={videoPipeline.state.colorProfile}
                 stabilization={videoPipeline.state.stabilization}
@@ -862,6 +873,7 @@ export function CameraScreen() {
                 batteryPct={storage.batteryPct}
                 charging={storage.charging}
                 thermal={storage.thermal}
+                thermalSource={storage.thermalSource}
               />
             </div>
           ) : settings.contextualHud ? (

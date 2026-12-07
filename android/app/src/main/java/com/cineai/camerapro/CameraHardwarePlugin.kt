@@ -15,6 +15,13 @@ import com.getcapacitor.annotation.CapacitorPlugin
 @CapacitorPlugin(name = "CameraHardware")
 class CameraHardwarePlugin : Plugin() {
     @PluginMethod
+    fun thermalStatus(call: PluginCall) {
+        val result = JSObject()
+        result.put("status", ThermalPolicy.read(context) ?: org.json.JSONObject.NULL)
+        call.resolve(result)
+    }
+
+    @PluginMethod
     fun listCameras(call: PluginCall) {
         try {
             val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager

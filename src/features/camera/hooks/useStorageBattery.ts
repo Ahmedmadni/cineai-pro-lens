@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getNativeThermalStatus, thermalLevel, type ThermalLevel } from "@/features/platform/native/thermal";
 
 type BatteryManager = {
   level: number;
@@ -12,15 +13,33 @@ type Info = {
   storageQuotaGB: number | null;
   batteryPct: number | null;  // 0..100
   charging: boolean;
-  /** Heuristic thermal state: derived from recording duration + fps + battery discharge. */
-  thermal: "nominal" | "fair" | "serious" | "critical";
+  thermal: ThermalLevel;
+  thermalSource: "system" | "estimate";
+  systemThermalStatus: number | null;
 };
 
-const EMPTY: Info = { storageGB: null, storageQuotaGB: null, batteryPct: null, charging: false, thermal: "nominal" };
+const EMPTY: Info = { storageGB: null, storageQuotaGB: null, batteryPct: null, charging: false, thermal: "nominal", thermalSource: "estimate", systemThermalStatus: null };
 
 /** Polls storage + battery. Cheap: refreshes every ~5s. */
 export function useStorageBattery(enabled: boolean, recordingElapsedSeconds = 0, fps = 30): Info {
   const [info, setInfo] = useState<Info>(EMPTY);
+  const [systemStatus, setSystemStatus] = useState<number | null>(null);
+  // Independent of potentially stalled storage and battery queries.
+  useEffect(() => {
+    if (!enabled) { setSystemStatus(null); return; }
+    let cancelled = false, reading = false;
+    const read = async () => {
+      if (cancelled || reading || document.hidden) return;
+      reading = true;
+      try {
+        const status = await getNativeThermalStatus();
+        if (!cancelled) setSystemStatus(status);
+      } finally { reading = false; }
+    };
+    void read();
+    const id = window.setInterval(() => void read(), 5000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [enabled]);
   const elapsedRef = useRef(recordingElapsedSeconds);
   elapsedRef.current = recordingElapsedSeconds;
 
@@ -76,5 +95,6 @@ export function useStorageBattery(enabled: boolean, recordingElapsedSeconds = 0,
     return () => { cancelled = true; clearInterval(id); };
   }, [enabled, fps]);
 
-  return info;
+  const actual = enabled ? thermalLevel(systemStatus) : null;
+  return actual ? { ...info, thermal: actual, thermalSource: "system", systemThermalStatus: systemStatus } : info;
 }
