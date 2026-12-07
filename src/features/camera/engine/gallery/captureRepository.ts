@@ -1,5 +1,6 @@
-import { clearRecovery, listRecovery, matchesRecoveryFile } from "../video/recoveryJournal";
+import { clearRecovery, listRecovery, matchesRecoveryFile, type RecoveryEntry } from "../video/recoveryJournal";
 import { readRecordingFile, removeRecordingFile } from "../video/diskRecording";
+import { videoFormat } from "../video/videoFormat";
 import type { Capture } from "../../types";
 
 export type StoredCapture = Omit<Capture, "url" | "blob"> & { blob?: Blob; mime?: string; bytes?: number };
@@ -20,6 +21,40 @@ export function mergeCaptures(current: Capture[], restored: Capture[], removed: 
     if (!removed.has(capture.id)) byId.set(capture.id, capture);
   }
   return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Reconcile recovery entries without overwriting existing metadata or
+ * clearing a journal until the referenced file has been verified.
+ * Keep collisions, missing files, and failed transactions for later retry.
+ */
+export async function reconcileRecovery(
+  records: StoredCapture[],
+  entries: RecoveryEntry[],
+  io: {
+    read: (name: string, mime: string) => Promise<Blob>;
+    insert: (record: StoredCapture) => Promise<unknown>;
+    clear: (id: string) => void;
+  },
+) {
+  for (const entry of entries) {
+    const collisions = records.filter(record => record.id === entry.id || record.localFile === entry.localFile);
+    const existing = collisions[0];
+    if (collisions.length > 1 || (existing && (
+      existing.id !== entry.id || existing.localFile !== entry.localFile ||
+      existing.type !== "video" || existing.bytes !== entry.bytes ||
+      !existing.mime || videoFormat(existing.mime).mime !== videoFormat(entry.mime).mime
+    ))) continue;
+    try {
+      const blob = await io.read(entry.localFile, entry.mime);
+      if (!matchesRecoveryFile(entry, blob)) continue;
+      if (!existing) {
+        const record: StoredCapture = { ...entry, type: "video" };
+        await io.insert(record);
+        records.push(record);
+      }
+      io.clear(entry.id);
+    } catch { /* preserve uncertain files and journals for later inspection */ }
+  }
 }
 
 let opening: Promise<IDBDatabase> | undefined;
@@ -56,21 +91,11 @@ export const captureRepository = {
   async list(): Promise<Array<Omit<Capture, "url">>> {
     const records = await transact<StoredCapture[]>("readonly", store => store.getAll());
     const result: Array<Omit<Capture, "url">> = [];
-    for (const entry of listRecovery()) {
-      const existing = records.find(record => record.id === entry.id || record.localFile === entry.localFile);
-      if (existing) {
-        if (existing.localFile === entry.localFile && (existing.bytes === undefined || existing.bytes === entry.bytes)) clearRecovery(entry.id);
-        continue;
-      }
-      try {
-        const blob = await readRecordingFile(entry.localFile, entry.mime);
-        if (!matchesRecoveryFile(entry, blob)) continue;
-        const record: StoredCapture = { ...entry, type: "video" };
-        await transact("readwrite", store => store.add(record));
-        records.push(record);
-        clearRecovery(entry.id);
-      } catch { /* preserve uncertain files and journals for later inspection */ }
-    }
+    await reconcileRecovery(records, listRecovery(), {
+      read: readRecordingFile,
+      insert: record => transact("readwrite", store => store.add(record)),
+      clear: clearRecovery,
+    });
     for (const record of records) {
       const blob = record.localFile ? await readRecordingFile(record.localFile, record.mime || "video/webm").catch(() => undefined) : record.blob;
       if (blob?.size && (record.bytes === undefined || record.bytes === blob.size)) result.push({ ...record, blob });

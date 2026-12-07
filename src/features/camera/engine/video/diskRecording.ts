@@ -15,8 +15,10 @@ export async function removeRecordingFile(name: string) {
 }
 export async function readRecordingFile(name: string, mime: string): Promise<Blob> {
   if (!isRecordingFile(name)) throw new Error("INVALID_RECORDING_FILE");
-  const file = await (await (await directory()).getFileHandle(name)).getFile();
-  return file.slice(0, file.size, mime);
+  return withDeadline(async () => {
+    const file = await (await (await directory()).getFileHandle(name)).getFile();
+    return file.slice(0, file.size, mime);
+  }, STORAGE_TIMEOUT_MS, FINALIZE_TIMEOUT_ERROR);
 }
 
 /** The soft limit requests a clean stop; the hard limit rejects the recording
@@ -128,7 +130,7 @@ export async function openDiskRecording(onFailure?: (error: unknown) => void) {
         beforeCommit?.(bytes, mime || fallback);
         commitAttempted = true;
         await withDeadline(() => writer.close(), STORAGE_TIMEOUT_MS, FINALIZE_TIMEOUT_ERROR);
-        const blob = await withDeadline(() => readRecordingFile(name, mime || fallback), STORAGE_TIMEOUT_MS, FINALIZE_TIMEOUT_ERROR);
+        const blob = await readRecordingFile(name, mime || fallback);
         if (!bytes || blob.size !== bytes) throw new Error("INCOMPLETE_RECORDING");
         return blob;
       } catch (error) {
