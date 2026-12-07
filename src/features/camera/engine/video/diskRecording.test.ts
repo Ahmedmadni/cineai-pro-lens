@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DiskChunkQueue, isRecordingFile, WRITE_BACKLOG_ERROR, WRITE_TIMEOUT_ERROR, FINALIZE_TIMEOUT_ERROR, STORAGE_TIMEOUT_MS, openDiskRecording } from "./diskRecording";
+import { DiskChunkQueue, isRecordingFile, WRITE_BACKLOG_ERROR, WRITE_TIMEOUT_ERROR, FINALIZE_TIMEOUT_ERROR, STORAGE_TIMEOUT_MS, openDiskRecording, readRecordingFile } from "./diskRecording";
 describe("file-backed recording queue", () => {
   it("writes in order and signals backlog without dropping the final chunk", async () => {
     const chunks: string[] = [];
@@ -201,4 +201,15 @@ it("cleans only uncommitted files after confirmed abort", async () => {
     expect(writer.abort).toHaveBeenCalledTimes(1);
     expect(root.removeEntry).toHaveBeenCalledWith(recording.name);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("bounds recovery reads even when obtaining the storage directory stalls", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("navigator", { storage: { getDirectory: () => new Promise(() => {}) } });
+    const result = readRecordingFile("cineai-recording-12345678-1234-1234-1234-123456789012.capture", "video/mp4").catch(error => error);
+    await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT_MS);
+    expect(await result).toEqual(new Error(FINALIZE_TIMEOUT_ERROR));
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
 });
