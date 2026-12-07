@@ -1,3 +1,4 @@
+import { startVisibleSampler } from "./visibleSampler";
 import { useEffect, useState } from "react";
 
 type BarcodeDetectorCtor = new (opts?: { formats?: string[] }) => {
@@ -12,17 +13,20 @@ export function useQrScanner(videoRef: React.RefObject<HTMLVideoElement | null>,
     if (!enabled) { setResult(null); return; }
     const Ctor = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
     if (!Ctor) { setSupported(false); return; }
-    const det = new Ctor({ formats: ["qr_code", "ean_13", "code_128", "upc_a"] });
+    let det: InstanceType<BarcodeDetectorCtor>;
+    try { det = new Ctor({ formats: ["qr_code", "ean_13", "code_128", "upc_a"] }); }
+    catch { setSupported(false); return; }
+    setSupported(true);
     let cancelled = false;
-    const id = window.setInterval(async () => {
+    const stop = startVisibleSampler(document, async () => {
       const v = videoRef.current;
-      if (!v || !v.videoWidth || cancelled) return;
+      if (!v || !v.videoWidth || v.readyState < 2 || cancelled) return;
       try {
         const codes = await det.detect(v);
-        if (codes[0]) setResult(codes[0].rawValue);
+        if (!cancelled && !document.hidden && videoRef.current === v && codes[0]) setResult(codes[0].rawValue);
       } catch { /* ignore */ }
     }, 400);
-    return () => { cancelled = true; clearInterval(id); };
+    return () => { cancelled = true; stop(); };
   }, [videoRef, enabled]);
 
   return { result, supported };

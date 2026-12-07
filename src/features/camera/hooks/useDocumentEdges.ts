@@ -1,3 +1,4 @@
+import { startVisibleSampler } from "./visibleSampler";
 import { useEffect, useRef, useState } from "react";
 
 export type Quad = {
@@ -39,7 +40,7 @@ export function useDocumentEdges(
 
     const tick = () => {
       const v = videoRef.current;
-      if (!v || !v.videoWidth) return;
+      if (!v || !v.videoWidth || v.readyState < 2) return;
       ctx.drawImage(v, 0, 0, W, H);
       const img = ctx.getImageData(0, 0, W, H).data;
 
@@ -103,8 +104,7 @@ export function useDocumentEdges(
       }
     };
 
-    const id = window.setInterval(tick, Math.max(150, 1000 / fps));
-    return () => clearInterval(id);
+    return startVisibleSampler(document, tick, Math.max(150, 1000 / fps));
   }, [videoRef, enabled, fps]);
 
   return { auto, confidence, defaultQuad: DEFAULT_QUAD };
