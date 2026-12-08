@@ -62,6 +62,7 @@ import { useMediaSession } from "./hooks/useMediaSession";
 import { useVideoPipeline } from "./engine/video/useVideoPipeline";
 import { pluginRegistry } from "./engine/plugins/registry";
 import { useAudioEngine } from "./engine/video/audio/useAudioEngine";
+import { shouldMonitorAudio } from "./engine/video/audio/audioMonitorPolicy";
 import { useLuts } from "./engine/lut/useLuts";
 import { perfMonitor } from "./engine/diagnostics/PerfMonitor";
 
@@ -191,7 +192,7 @@ export function CameraScreen() {
 
   // Milestone 4 — Video pipeline, pro audio engine, wake lock, media session.
   const videoPipeline = useVideoPipeline();
-  const audioEngine = useAudioEngine(streamRef.current, isVideo && settings.micOn && ready);
+  const audioEngine = useAudioEngine(streamRef.current, shouldMonitorAudio({ isVideo, micOn: settings.micOn, ready, audioMonitor: settings.audioMonitor, recording }));
   const audioLevel = settings.audioMonitor ? audioEngine.meter.rms : 0;
   useWakeLock(recording);
   useMediaSession({
