@@ -8,6 +8,7 @@ import { useGalleryLibrary, useStorageEstimate } from "../../engine/gallery/useG
 import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter } from "../../engine/gallery/galleryQuery";
 import type { GalleryEntry } from "../../engine/gallery/store";
 import { GalleryBulkActions } from "./GalleryBulkActions";
+import { ExportCenter } from "./ExportCenter";
 
 type Filter = GalleryFilter;
 
@@ -34,6 +35,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
+  const [exportTargets, setExportTargets] = useState<Capture[] | null>(null);
 
   const albums = useMemo(() => galleryAlbums(captures, lib.entries), [captures, lib.entries]);
   const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album }),
@@ -154,6 +156,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
       </div>
 
       {selecting && <GalleryBulkActions count={selectedIds.length} matchingCount={filtered.length} albums={lib.albums}
+        onExport={() => { if (selectedIds.length) setExportTargets(filtered.filter(capture => selected.has(capture.id))); }}
         onSelectAll={() => setSelected(new Set(filtered.map(capture => capture.id)))} onClear={() => setSelected(new Set())} onUpdate={updateSelected} />}
       {lib.error && <p role="alert" className="mx-3 my-2 rounded-xl bg-destructive/15 p-3 text-xs text-white">{lib.error}</p>}
       {notice && <p role="status" className="mx-3 my-2 text-xs text-primary">{notice}</p>}
@@ -209,6 +212,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
         ))}
       </div>
 
+      {exportTargets && <ExportCenter captures={exportTargets} onClose={() => setExportTargets(null)} />}
       {storage && (
         <div className="flex items-center gap-2 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[10px] text-white/50">
           <HardDrive className="h-3.5 w-3.5" />

@@ -20,12 +20,15 @@ export type Job = {
   maxAttempts: number;
   error?: string;
   label: string;
+  batchId?: string;
   meta?: Partial<CaptureMetadata>;
   committing?: boolean;
   run: (report: (p: number) => void, signal: AbortSignal, beginCommit: () => void) => Promise<void>;
 };
 
 type Listener = (jobs: Job[]) => void;
+export type JobInput = Omit<Job, "id" | "status" | "progress" | "createdAt" | "updatedAt" | "attempts">;
+const completedRun: Job["run"] = async () => {};
 
 export class CaptureQueue {
   private jobs = new Map<string, Job>();
@@ -34,18 +37,21 @@ export class CaptureQueue {
   private paused = false;
   private draining = false;
 
-  enqueue(input: Omit<Job, "id" | "status" | "progress" | "createdAt" | "updatedAt" | "attempts">): Job {
-    const job: Job = {
+  enqueue(input: JobInput): Job { return this.enqueueMany([input])[0]; }
+
+  enqueueMany(inputs: JobInput[]): Job[] {
+    if (!inputs.length) return [];
+    const jobs = inputs.map(input => ({
       id: crypto.randomUUID(),
       status: "pending", progress: 0,
       createdAt: Date.now(), updatedAt: Date.now(),
       attempts: 0,
       ...input,
-    };
-    this.jobs.set(job.id, job);
+    } as Job));
+    for (const job of jobs) this.jobs.set(job.id, job);
     this.emit();
     void this.drain();
-    return job;
+    return jobs;
   }
 
   cancel(id: string) {
@@ -68,6 +74,10 @@ export class CaptureQueue {
   }
   pause() { this.paused = true; this.emit(); }
   resume() { this.paused = false; this.emit(); void this.drain(); }
+  isPaused() { return this.paused; }
+  cancelBatch(batchId: string) {
+    for (const job of this.list()) if (job.batchId === batchId) this.cancel(job.id);
+  }
 
   list(): Job[] {
     return [...this.jobs.values()].sort((a, b) => (b.priority - a.priority) || (a.createdAt - b.createdAt));
@@ -83,7 +93,7 @@ export class CaptureQueue {
       while (!this.paused) {
         const next = this.list().find((j) => j.status === "pending");
         if (!next) break;
-        next.status = "running"; next.attempts++; next.updatedAt = Date.now();
+        next.status = "running"; next.attempts++; next.updatedAt = Date.now(); next.error = undefined;
         next.committing = false;
         const ctrl = new AbortController();
         this.controllers.set(next.id, ctrl);
@@ -97,7 +107,7 @@ export class CaptureQueue {
             next.committing = true; this.emit();
           });
           if (ctrl.signal.aborted) next.status = "cancelled";
-          else { next.status = "done"; next.progress = 1; }
+          else { next.status = "done"; next.progress = 1; next.run = completedRun; }
         } catch (err) {
           next.error = err instanceof Error ? err.message : String(err);
           if (ctrl.signal.aborted) next.status = "cancelled";
@@ -121,3 +131,4 @@ export function getCaptureQueue(): CaptureQueue {
   if (!singleton) singleton = new CaptureQueue();
   return singleton;
 }
+

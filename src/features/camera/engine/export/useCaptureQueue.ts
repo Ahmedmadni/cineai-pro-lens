@@ -1,17 +1,19 @@
 // Wave C2 — React binding for the capture queue.
 import { useEffect, useState } from "react";
-import { getCaptureQueue, type Job } from "./CaptureQueue";
+import { getCaptureQueue } from "./CaptureQueue";
 
 export function useCaptureQueue() {
   const q = getCaptureQueue();
-  const [jobs, setJobs] = useState<Job[]>(() => q.list());
+  const [snapshot, setSnapshot] = useState(() => ({ jobs: q.list(), paused: q.isPaused() }));
   useEffect(() => {
-    const unsub = q.subscribe(setJobs);
+    const unsub = q.subscribe(jobs => setSnapshot({ jobs, paused: q.isPaused() }));
     return () => { unsub(); };
   }, [q]);
   return {
-    jobs,
+    ...snapshot,
     enqueue: q.enqueue.bind(q),
+    enqueueMany: q.enqueueMany.bind(q),
+    cancelBatch: q.cancelBatch.bind(q),
     cancel: q.cancel.bind(q),
     retry: q.retry.bind(q),
     remove: q.remove.bind(q),
@@ -19,3 +21,4 @@ export function useCaptureQueue() {
     resume: q.resume.bind(q),
   };
 }
+
