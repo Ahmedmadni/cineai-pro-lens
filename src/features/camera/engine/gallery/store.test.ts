@@ -25,6 +25,77 @@ afterEach(() => {
 });
 
 describe("durable gallery organization", () => {
+  it("updates a deduplicated batch in one write and notification while preserving other metadata", () => {
+    GalleryStore.set("one", { tags: ["موقع"], favorite: true, album: "قديم" });
+    GalleryStore.set("two", { tags: ["عميل"] });
+    GalleryStore.set("outside", { album: "لا يتغير" });
+    const listener = vi.fn();
+    watch(listener);
+    listener.mockClear();
+    storage.setItem.mockClear();
+    GalleryStore.setMany(["one", "two", "one"], { album: "  حفل العميل  " });
+    expect(storage.setItem).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(GalleryStore.get("one")).toEqual({ favorite: true, tags: ["موقع"], album: "حفل العميل" });
+    expect(GalleryStore.get("two")).toEqual({ favorite: false, tags: ["عميل"], album: "حفل العميل" });
+    expect(GalleryStore.get("outside").album).toBe("لا يتغير");
+  });
+
+  it("applies explicit favorite values and removes album assignments for the entire batch", () => {
+    GalleryStore.set("one", { favorite: true, album: "تصوير" });
+    GalleryStore.set("two", { favorite: false, album: "تصوير" });
+    GalleryStore.setMany(["one", "two"], { favorite: true });
+    expect([GalleryStore.get("one").favorite, GalleryStore.get("two").favorite]).toEqual([true, true]);
+    GalleryStore.setMany(["one", "two"], { album: null });
+    expect([GalleryStore.get("one").album, GalleryStore.get("two").album]).toEqual([null, null]);
+    expect(GalleryStore.get("one").favorite).toBe(true);
+  });
+
+  it("leaves every batch member unchanged on storage failure", () => {
+    GalleryStore.setMany(["one", "two"], { album: "قديم" });
+    const raw = data.get(KEY);
+    const listener = vi.fn();
+    watch(listener);
+    listener.mockClear();
+    storage.setItem.mockImplementation(() => { throw new Error("quota"); });
+    expect(() => GalleryStore.setMany(["one", "two"], { album: "جديد", favorite: true })).toThrow("تعذر حفظ");
+    expect(data.get(KEY)).toBe(raw);
+    expect(listener).not.toHaveBeenCalled();
+    expect(GalleryStore.get("one").favorite).toBe(false);
+    expect(GalleryStore.get("two").favorite).toBe(false);
+  });
+
+  it("rejects a batch containing an invalid ID or patch before publishing any changes", () => {
+    GalleryStore.setMany(["one", "two"], { album: "قديم" });
+    const raw = data.get(KEY);
+    storage.setItem.mockClear();
+    expect(() => GalleryStore.setMany(["one", ""], { album: "جديد" })).toThrow();
+    expect(() => GalleryStore.setMany(["one", "two"], { album: undefined })).toThrow();
+    expect(data.get(KEY)).toBe(raw);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("refuses to overwrite corrupt unrelated records during a batch update", () => {
+    const raw = JSON.stringify({ one: emptyEntry(), unrelated: { tags: null } });
+    data.set(KEY, raw);
+    expect(() => GalleryStore.setMany(["one", "two"], { favorite: true })).toThrow("تعذر قراءة");
+    expect(data.get(KEY)).toBe(raw);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("performs no read or write for an empty selection", () => {
+    GalleryStore.setMany([], { album: "عمل" });
+    expect(storage.getItem).not.toHaveBeenCalled();
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("safely updates a batch with reserved property names", () => {
+    GalleryStore.setMany(["__proto__", "constructor"], { favorite: true });
+    expect(GalleryStore.get("__proto__").favorite).toBe(true);
+    expect(GalleryStore.get("constructor").favorite).toBe(true);
+    expect(Object.getPrototypeOf(GalleryStore.all())).toBeNull();
+  });
+
   it("persists albums, tags and favorites without changing other captures", () => {
     GalleryStore.set("one", { album: "  رحلة الرياض  " });
     GalleryStore.addTag("one", "  عمارة  ");

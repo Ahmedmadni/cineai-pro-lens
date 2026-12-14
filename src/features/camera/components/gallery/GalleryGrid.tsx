@@ -2,10 +2,12 @@
 // Timeline groups (اليوم / أمس / تاريخ), search, filters, favorites,
 // storage indicator and lightweight windowing for large libraries.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, Search, Star, Video, Image as ImageIcon, HardDrive } from "lucide-react";
+import { X, Search, Star, Video, Image as ImageIcon, HardDrive, CheckSquare, Square } from "lucide-react";
 import type { Capture } from "../../types";
 import { useGalleryLibrary, useStorageEstimate } from "../../engine/gallery/useGalleryLibrary";
 import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter } from "../../engine/gallery/galleryQuery";
+import type { GalleryEntry } from "../../engine/gallery/store";
+import { GalleryBulkActions } from "./GalleryBulkActions";
 
 type Filter = GalleryFilter;
 
@@ -29,10 +31,32 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const [album, setAlbum] = useState<string | null | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(60);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState<string | null>(null);
 
   const albums = useMemo(() => galleryAlbums(captures, lib.entries), [captures, lib.entries]);
   const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album }),
     [captures, lib.entries, filter, query, album]);
+  // An action always targets current matches, even before effect cleanup runs.
+  const selectedIds = useMemo(() => filtered.filter(capture => selected.has(capture.id)).map(capture => capture.id), [filtered, selected]);
+  useEffect(() => {
+    setSelected(new Set());
+    setNotice(null);
+  }, [filter, query, album]);
+  useEffect(() => {
+    const available = new Set(filtered.map(capture => capture.id));
+    setSelected(current => {
+      const next = new Set([...current].filter(id => available.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [filtered]);
+  const updateSelected = (patch: Partial<GalleryEntry>) => {
+    setNotice(null);
+    if (!selectedIds.length || !lib.setMany(selectedIds, patch)) return false;
+    setNotice(`تم تحديث ${selectedIds.length} لقطة`);
+    return true;
+  };
 
   // Windowing: render `limit` items and grow as the user reaches the bottom.
   useEffect(() => {
@@ -77,7 +101,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
         >
           <X className="h-5 w-5" />
         </button>
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" />
           <input
             value={query}
@@ -87,6 +111,11 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
             className="h-10 w-full rounded-full bg-white/10 pr-9 pl-3 text-sm text-white placeholder:text-white/40 outline-none focus:ring-2 focus:ring-primary/60"
           />
         </div>
+        <button type="button" aria-pressed={selecting} aria-label={selecting ? "إنهاء التحديد" : "تحديد لقطات"}
+          onClick={() => { setSelecting(value => !value); setSelected(new Set()); setNotice(null); }}
+          className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${selecting ? "bg-primary text-primary-foreground" : "bg-white/10 text-white"}`}>
+          <CheckSquare className="h-5 w-5" />
+        </button>
       </div>
 
       <div className="flex items-center gap-2 overflow-x-auto px-3 pb-2 [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
@@ -124,6 +153,11 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
         </select>
       </div>
 
+      {selecting && <GalleryBulkActions count={selectedIds.length} matchingCount={filtered.length} albums={lib.albums}
+        onSelectAll={() => setSelected(new Set(filtered.map(capture => capture.id)))} onClear={() => setSelected(new Set())} onUpdate={updateSelected} />}
+      {lib.error && <p role="alert" className="mx-3 my-2 rounded-xl bg-destructive/15 p-3 text-xs text-white">{lib.error}</p>}
+      {notice && <p role="status" className="mx-3 my-2 text-xs text-primary">{notice}</p>}
+
       <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {groups.length === 0 && (
           <p className="py-16 text-center text-sm text-white/40">لا توجد عناصر مطابقة</p>
@@ -139,9 +173,19 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
                 return (
                   <button
                     key={c.id}
-                    onClick={() => onOpen(c)}
+                    onClick={() => {
+                      if (!selecting) { onOpen(c); return; }
+                      setSelected(current => {
+                        const next = new Set(current);
+                        if (next.has(c.id)) next.delete(c.id); else next.add(c.id);
+                        return next;
+                      });
+                      setNotice(null);
+                    }}
+                    role={selecting ? "checkbox" : undefined}
+                    aria-checked={selecting ? selected.has(c.id) : undefined}
                     aria-label={`${c.type === "photo" ? "صورة" : "فيديو"} · ${c.filter} · ${new Date(c.createdAt).toLocaleString("ar")}`}
-                    className="relative aspect-square overflow-hidden rounded-lg bg-white/5"
+                    className={`relative aspect-square overflow-hidden rounded-lg bg-white/5 ${selecting && selected.has(c.id) ? "ring-2 ring-primary ring-inset" : ""}`}
                   >
                     {c.type === "photo" ? (
                       <img src={c.url} alt="" loading="lazy" className="h-full w-full object-cover" />
@@ -154,6 +198,9 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
                     {e.favorite && (
                       <Star className="absolute top-1 right-1 h-3.5 w-3.5 fill-primary text-primary" />
                     )}
+                    {selecting && <span className="absolute top-1 left-1 rounded bg-black/70 p-0.5 text-white">
+                      {selected.has(c.id) ? <CheckSquare className="h-5 w-5 text-primary" /> : <Square className="h-5 w-5" />}
+                    </span>}
                   </button>
                 );
               })}

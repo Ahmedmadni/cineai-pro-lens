@@ -59,6 +59,19 @@ export const GalleryStore = {
   all: () => read(),
   get: (id: string): GalleryEntry => read()[id] ?? emptyEntry(),
   set(id: string, patch: Partial<GalleryEntry>) { update(id, current => ({ ...current, ...patch })); },
+  setMany(ids: readonly string[], patch: Partial<GalleryEntry>) {
+    if (ids.length === 0) return;
+    const unique = [...new Set(ids)];
+    if (unique.some(id => typeof id !== "string" || !id)) throw new Error("معرف اللقطة غير صالح");
+    const entries = read(true);
+    // Validate the entire batch before the single durable write/notification.
+    for (const id of unique) {
+      const next = { ...(entries[id] ?? emptyEntry()), ...patch };
+      if (!validEntry(next)) throw new Error("بيانات تنظيم المعرض غير صالحة");
+      entries[id] = normalize(next);
+    }
+    write(entries);
+  },
   toggleFavorite(id: string) { update(id, current => ({ ...current, favorite: !current.favorite })); },
   addTag(id: string, tag: string) {
     const trimmed = tag.trim();
