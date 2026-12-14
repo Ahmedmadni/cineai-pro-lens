@@ -134,3 +134,24 @@ on the main thread. Real WebView performance requires device validation.
 Regression tests are colocated in `engine/export`, including a queue integration
 case that cancels stalled decoding and allows the next job to finish.
 
+## Gallery albums and metadata
+
+Capture details can assign a photo/video to one named album, reuse a saved name,
+or clear the album without deleting the capture. Gallery album filters combine
+with text search, media type and favorites. Album choices include only names
+attached to existing captures; the unfiled view includes captures without saved
+library metadata. Dates use the device's calendar day, including DST transitions.
+
+Organization remains local metadata in the existing `cineai:gallery:v1` key; it
+does not move, duplicate or upload media. Reads validate entries before display.
+Mutations refuse to overwrite malformed stored data, and subscribers update only
+after successful persistence. Failed edits show an error and retain tag/album
+drafts for retry. Same-origin storage events refresh other windows. Browser/app
+data clearing can still remove metadata; simultaneous cross-window edits are
+not transactional. No new backend or database schema is introduced.
+
+The React library binding hydrates after mount to keep the server and initial
+client render consistent. Regression coverage includes failed writes, corrupt
+data preservation, subscriber isolation, storage events, album/search combinations,
+local date boundaries and rendering without browser storage reads.
+

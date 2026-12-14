@@ -1,86 +1,92 @@
-// Wave C3 — Gallery library store.
-// Persists per-capture library state (favorites, tags, albums) in
-// localStorage. Blobs stay in memory / MediaStore; this is metadata only.
-
+// Metadata only; capture Blobs remain in the separate local repository.
 const KEY = "cineai:gallery:v1";
 
-export type GalleryEntry = {
-  favorite: boolean;
-  tags: string[];
-  album: string | null;
-};
-
-type Store = Record<string, GalleryEntry>;
-
-type Listener = (s: Store) => void;
-
+export type GalleryEntry = { favorite: boolean; tags: string[]; album: string | null };
+export type GalleryEntries = Record<string, GalleryEntry>;
+type Listener = (entries: GalleryEntries) => void;
 const listeners = new Set<Listener>();
-
-function read(): Store {
-  if (typeof localStorage === "undefined") return {};
-  try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "{}") as Store;
-  } catch {
-    return {};
-  }
-}
-
-function write(s: Store) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(s));
-  } catch {
-    /* quota */
-  }
-  for (const fn of listeners) {
-    try {
-      fn(s);
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
 export const emptyEntry = (): GalleryEntry => ({ favorite: false, tags: [], album: null });
 
+function validEntry(value: unknown): value is GalleryEntry {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as GalleryEntry;
+  return typeof entry.favorite === "boolean" && Array.isArray(entry.tags) &&
+    entry.tags.every(tag => typeof tag === "string") &&
+    (entry.album === null || typeof entry.album === "string");
+}
+
+function normalize(entry: GalleryEntry): GalleryEntry {
+  return { favorite: entry.favorite, tags: [...new Set(entry.tags.map(tag => tag.trim()).filter(Boolean))],
+    album: entry.album?.trim() || null };
+}
+
+function read(strict = false): GalleryEntries {
+  const result: GalleryEntries = Object.create(null);
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid gallery metadata");
+    for (const [id, entry] of Object.entries(raw)) {
+      if (!id || !validEntry(entry)) {
+        if (strict) throw new Error("Invalid gallery entry");
+        continue;
+      }
+      result[id] = normalize(entry);
+    }
+    return result;
+  } catch {
+    if (strict) throw new Error("تعذر قراءة تنظيم المعرض. لم يتم تعديل البيانات المحفوظة.");
+    return result;
+  }
+}
+
+function write(entries: GalleryEntries) {
+  try { localStorage.setItem(KEY, JSON.stringify(entries)); }
+  catch { throw new Error("تعذر حفظ تنظيم المعرض. تحقق من مساحة التخزين وأعد المحاولة."); }
+  // Notify only after a successful write. One consumer cannot break another.
+  for (const fn of listeners) { try { fn(read()); } catch { /* committed already */ } }
+}
+
+function update(id: string, change: (current: GalleryEntry) => GalleryEntry) {
+  if (!id) throw new Error("معرف اللقطة غير صالح");
+  const entries = read(true);
+  const next = change(entries[id] ?? emptyEntry());
+  if (!validEntry(next)) throw new Error("بيانات تنظيم المعرض غير صالحة");
+  entries[id] = normalize(next);
+  write(entries);
+}
+
 export const GalleryStore = {
-  all(): Store {
-    return read();
-  },
-  get(id: string): GalleryEntry {
-    return read()[id] ?? emptyEntry();
-  },
-  set(id: string, patch: Partial<GalleryEntry>) {
-    const s = read();
-    s[id] = { ...(s[id] ?? emptyEntry()), ...patch };
-    write(s);
-  },
-  toggleFavorite(id: string) {
-    const cur = this.get(id);
-    this.set(id, { favorite: !cur.favorite });
-  },
+  all: () => read(),
+  get: (id: string): GalleryEntry => read()[id] ?? emptyEntry(),
+  set(id: string, patch: Partial<GalleryEntry>) { update(id, current => ({ ...current, ...patch })); },
+  toggleFavorite(id: string) { update(id, current => ({ ...current, favorite: !current.favorite })); },
   addTag(id: string, tag: string) {
-    const cur = this.get(id);
-    if (!tag.trim() || cur.tags.includes(tag)) return;
-    this.set(id, { tags: [...cur.tags, tag.trim()] });
+    const trimmed = tag.trim();
+    if (!trimmed) return;
+    update(id, current => ({ ...current, tags: [...current.tags, trimmed] }));
   },
   removeTag(id: string, tag: string) {
-    const cur = this.get(id);
-    this.set(id, { tags: cur.tags.filter((t) => t !== tag) });
+    update(id, current => ({ ...current, tags: current.tags.filter(value => value !== tag.trim()) }));
   },
   remove(id: string) {
-    const s = read();
-    delete s[id];
-    write(s);
+    const entries = read(true);
+    delete entries[id];
+    write(entries);
   },
   albums(): string[] {
-    const s = read();
-    return [...new Set(Object.values(s).map((e) => e.album).filter(Boolean) as string[])].sort();
+    return [...new Set(Object.values(read()).flatMap(entry => entry.album ? [entry.album] : []))].sort();
   },
   subscribe(fn: Listener) {
     listeners.add(fn);
     fn(read());
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === KEY || event.key === null) { try { fn(read()); } catch { /* subscriber isolation */ } }
+    };
+    if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
     return () => {
       listeners.delete(fn);
+      if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
     };
   },
 };
+

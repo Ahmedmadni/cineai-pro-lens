@@ -5,24 +5,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { X, Search, Star, Video, Image as ImageIcon, HardDrive } from "lucide-react";
 import type { Capture } from "../../types";
 import { useGalleryLibrary, useStorageEstimate } from "../../engine/gallery/useGalleryLibrary";
+import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter } from "../../engine/gallery/galleryQuery";
 
-type Filter = "all" | "photo" | "video" | "favorite";
+type Filter = GalleryFilter;
 
 type Props = {
   captures: Capture[];
   onClose: () => void;
   onOpen: (c: Capture) => void;
 };
-
-const dayKey = (t: number) => new Date(t).toISOString().slice(0, 10);
-
-function groupLabel(key: string) {
-  const today = dayKey(Date.now());
-  const yesterday = dayKey(Date.now() - 86_400_000);
-  if (key === today) return "اليوم";
-  if (key === yesterday) return "أمس";
-  return new Date(key).toLocaleDateString("ar", { day: "numeric", month: "long", year: "numeric" });
-}
 
 const fmtBytes = (b: number) => {
   if (!b) return "0 MB";
@@ -35,33 +26,25 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const storage = useStorageEstimate();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [album, setAlbum] = useState<string | null | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(60);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return captures.filter((c) => {
-      const e = lib.entry(c.id);
-      if (filter === "photo" && c.type !== "photo") return false;
-      if (filter === "video" && c.type !== "video") return false;
-      if (filter === "favorite" && !e.favorite) return false;
-      if (!q) return true;
-      return (
-        c.filter.toLowerCase().includes(q) ||
-        c.mode.toLowerCase().includes(q) ||
-        e.tags.some((t) => t.toLowerCase().includes(q))
-      );
-    });
-  }, [captures, filter, lib, query]);
+  const albums = useMemo(() => galleryAlbums(captures, lib.entries), [captures, lib.entries]);
+  const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album }),
+    [captures, lib.entries, filter, query, album]);
 
   // Windowing: render `limit` items and grow as the user reaches the bottom.
-  useEffect(() => setLimit(60), [filter, query]);
+  useEffect(() => {
+    setLimit(60);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [filter, query, album]);
   const visible = filtered.slice(0, limit);
 
   const groups = useMemo(() => {
     const map = new Map<string, Capture[]>();
     for (const c of visible) {
-      const k = dayKey(c.createdAt);
+      const k = galleryDayKey(c.createdAt);
       const arr = map.get(k);
       if (arr) arr.push(c);
       else map.set(k, [c]);
@@ -99,7 +82,8 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="بحث بالفلتر أو الوضع أو الوسم"
+            placeholder="بحث بالفلتر أو الوضع أو الوسم أو الألبوم"
+            aria-label="البحث في المعرض"
             className="h-10 w-full rounded-full bg-white/10 pr-9 pl-3 text-sm text-white placeholder:text-white/40 outline-none focus:ring-2 focus:ring-primary/60"
           />
         </div>
@@ -122,14 +106,32 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
         <span className="mr-auto shrink-0 text-[10px] text-white/40">{filtered.length} عنصر</span>
       </div>
 
-      <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-3 pb-4">
+      <div className="flex items-center gap-2 px-3 pb-3">
+        <label htmlFor="gallery-album-filter" className="text-xs text-white/70">الألبوم</label>
+        <select
+          id="gallery-album-filter"
+          value={album === undefined ? "all" : album === null ? "unfiled" : `album:${album}`}
+          onChange={event => {
+            const value = event.target.value;
+            setAlbum(value === "all" ? undefined : value === "unfiled" ? null : value.slice(6));
+          }}
+          className="min-w-0 flex-1 rounded-xl bg-background px-3 py-2 text-xs text-white ring-1 ring-white/20 focus:ring-primary"
+        >
+          <option value="all">كل الألبومات</option>
+          <option value="unfiled">بدون ألبوم</option>
+          {typeof album === "string" && !albums.includes(album) && <option value={`album:${album}`}>{album} (فارغ)</option>}
+          {albums.map(name => <option key={name} value={`album:${name}`}>{name}</option>)}
+        </select>
+      </div>
+
+      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {groups.length === 0 && (
           <p className="py-16 text-center text-sm text-white/40">لا توجد عناصر مطابقة</p>
         )}
         {groups.map(([key, items]) => (
           <section key={key} className="mb-5">
             <h2 className="sticky top-0 z-10 bg-background/90 py-2 text-xs font-bold text-white/70 backdrop-blur">
-              {groupLabel(key)}
+              {galleryDayLabel(key)}
             </h2>
             <div className="grid grid-cols-3 gap-1.5">
               {items.map((c) => {
@@ -138,6 +140,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
                   <button
                     key={c.id}
                     onClick={() => onOpen(c)}
+                    aria-label={`${c.type === "photo" ? "صورة" : "فيديو"} · ${c.filter} · ${new Date(c.createdAt).toLocaleString("ar")}`}
                     className="relative aspect-square overflow-hidden rounded-lg bg-white/5"
                   >
                     {c.type === "photo" ? (
@@ -176,3 +179,4 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
     </div>
   );
 }
+
