@@ -192,3 +192,21 @@ explains this. The in-memory queue survives panel closure while the app remains
 open, not app restarts. This is individual-file export, not an archive or video
 transcode. Android MediaStore acceptance and hardware testing remain separate.
 
+### Export task monitor
+
+The gallery has an independent export-task launcher with live active/error counts;
+it does not require selecting a capture. Empty galleries remain openable from the
+camera shutter row. The shared queue panel appears in both the export center and
+the standalone monitor, with current, failed and completed/cancelled filters.
+
+History clearing removes only explicitly scoped completed/cancelled jobs after
+their controller cleanup has finished. It preserves active publication, other
+scopes and failed jobs awaiting manual retry; it never deletes exported media.
+Cancelled owners still cleaning up display a cancelling state and cannot be
+cleared or retried early. `publicationStarted` tracks whether the failed attempt
+reached final save so the UI can explain uncertainty before a manual retry; the
+marker resets for a new attempt. No automatic publication retry was added.
+
+The monitor shares pause/resume state and keeps the existing in-memory lifetime.
+It does not reconstruct download confirmations or restore jobs across app restarts.
+

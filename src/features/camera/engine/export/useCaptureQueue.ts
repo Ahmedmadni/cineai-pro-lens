@@ -17,6 +17,8 @@ export function useCaptureQueue() {
     cancel: q.cancel.bind(q),
     retry: q.retry.bind(q),
     remove: q.remove.bind(q),
+    isBusy: q.isBusy.bind(q),
+    clearFinished: q.clearFinished.bind(q),
     pause: q.pause.bind(q),
     resume: q.resume.bind(q),
   };
