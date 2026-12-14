@@ -22,6 +22,7 @@ export function useGalleryLibrary() {
     addTag: (id: string, tag: string) => mutate(() => GalleryStore.addTag(id, tag)),
     removeTag: (id: string, tag: string) => mutate(() => GalleryStore.removeTag(id, tag)),
     setAlbum: (id: string, album: string | null) => mutate(() => GalleryStore.set(id, { album })),
+    setMany: (ids: readonly string[], patch: Partial<GalleryEntry>) => mutate(() => GalleryStore.setMany(ids, patch)),
     remove: (id: string) => mutate(() => GalleryStore.remove(id)),
     albums: [...new Set(Object.values(entries).flatMap(entry => entry.album ? [entry.album] : []))].sort(),
     error,

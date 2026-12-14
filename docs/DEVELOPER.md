@@ -155,3 +155,19 @@ client render consistent. Regression coverage includes failed writes, corrupt
 data preservation, subscriber isolation, storage events, album/search combinations,
 local date boundaries and rendering without browser storage reads.
 
+### Multi-select organization
+
+Gallery selection mode supports assigning/removing an album and explicitly adding
+or removing favorites for multiple captures. Select-all names its scope and count:
+all matching results, including those beyond the current incremental render limit.
+Changing search/type/album clears selection; metadata changes and capture removal
+prune nonmatching IDs. Action targets are intersected with current matches before
+each write, so hidden selections cannot be changed accidentally.
+
+`GalleryStore.setMany` deduplicates and validates the complete batch, preserves
+other per-capture fields, then writes the existing metadata key once. Failed
+validation or persistence leaves the batch unchanged and sends no update event.
+The UI retains selected items and the album draft on failure, with an error and
+retry path. Cross-window edits still have the existing non-transactional limit.
+This phase organizes metadata only; it does not bulk-delete or export media.
+
