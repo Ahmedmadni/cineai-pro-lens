@@ -4,7 +4,7 @@ import { writeRecovery, holdRecovery, releaseRecovery } from "../engine/video/re
 import { captureRepository } from "../engine/gallery/captureRepository";
 import { openDiskRecording, WRITE_BACKLOG_ERROR, WRITE_TIMEOUT_ERROR, FINALIZE_TIMEOUT_ERROR } from "../engine/video/diskRecording";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAppLifecycle } from "@/features/platform/native";
+import { useAppLifecycle, type AppLifecycleState } from "@/features/platform/native";
 import type { Capture, Mode } from "../types";
 import type { RecordingSource } from "../engine/video/filteredStream";
 import { RecordingSession, recorderFormats, recordingBudget } from "./recordingSession";
@@ -258,7 +258,7 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource,
     catch { discardRef.current?.(); reset(rec); setRecordingError("تعذر إنهاء التسجيل"); }
   }, [clearTimer, reset]);
   // Finalize on native background even when the frame scheduler is suspended.
-  useAppLifecycle(useCallback(state => { if (state === "background") stop(); }, [stop]));
+  useAppLifecycle(useCallback((state: AppLifecycleState) => { if (state === "background") stop(); }, [stop]));
   const pause = useCallback(() => {
     const rec = recorderRef.current;
     if (!rec || rec.state !== "recording") return;
@@ -293,3 +293,4 @@ export function useRecorder({ streamRef, bitrate, mode, onCapture, createSource,
 
   return { recording, paused, elapsed, start, stop, pause, resume, recordingError, dismissRecordingError, recordingMime, metrics };
 }
+
