@@ -3,6 +3,9 @@ const KEY = "cineai:gallery:v1";
 
 export type GalleryEntry = { favorite: boolean; tags: string[]; album: string | null };
 export type GalleryEntries = Record<string, GalleryEntry>;
+export type GalleryRestoreMode = "merge" | "replace";
+export type GalleryRestoreSummary = { matched: number; skipped: number; changed: number };
+export const MAX_GALLERY_BACKUP_ENTRIES = 10_000;
 type Listener = (entries: GalleryEntries) => void;
 const listeners = new Set<Listener>();
 export const emptyEntry = (): GalleryEntry => ({ favorite: false, tags: [], album: null });
@@ -18,6 +21,23 @@ function validEntry(value: unknown): value is GalleryEntry {
 function normalize(entry: GalleryEntry): GalleryEntry {
   return { favorite: entry.favorite, tags: [...new Set(entry.tags.map(tag => tag.trim()).filter(Boolean))],
     album: entry.album?.trim() || null };
+}
+
+export function parseGalleryEntry(value: unknown): GalleryEntry {
+  if (!validEntry(value)) throw new Error("بيانات تنظيم المعرض غير صالحة");
+  return normalize(value);
+}
+
+export function validateGalleryEntries(value: unknown): GalleryEntries {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("ملف تنظيم المعرض غير صالح");
+  const rows = Object.entries(value);
+  if (rows.length > MAX_GALLERY_BACKUP_ENTRIES) throw new Error("تجاوز الملف الحد الأقصى لسجلات التنظيم");
+  const result: GalleryEntries = Object.create(null);
+  for (const [id, entry] of rows) {
+    if (!id) throw new Error("معرف اللقطة غير صالح");
+    result[id] = parseGalleryEntry(entry);
+  }
+  return result;
 }
 
 function read(strict = false): GalleryEntries {
@@ -55,8 +75,41 @@ function update(id: string, change: (current: GalleryEntry) => GalleryEntry) {
   write(entries);
 }
 
+function restorePlan(imported: GalleryEntries, captureIds: readonly string[], mode: GalleryRestoreMode) {
+  if (mode !== "merge" && mode !== "replace") throw new Error("طريقة الاستعادة غير صالحة");
+  const incoming = validateGalleryEntries(imported);
+  const entries = read(true);
+  const available = new Set(captureIds);
+  let matched = 0, changed = 0;
+  for (const [id, entry] of Object.entries(incoming)) {
+    if (!available.has(id)) continue;
+    matched++;
+    const current = entries[id] ?? emptyEntry();
+    const next = mode === "replace" ? entry : {
+      favorite: current.favorite || entry.favorite,
+      tags: [...new Set([...current.tags, ...entry.tags])],
+      album: current.album ?? entry.album,
+    };
+    if (JSON.stringify(current) !== JSON.stringify(next)) {
+      entries[id] = next;
+      changed++;
+    }
+  }
+  return { entries, summary: { matched, skipped: Object.keys(incoming).length - matched, changed } };
+}
+
 export const GalleryStore = {
   all: () => read(),
+  snapshot: () => read(true),
+  previewRestore(imported: GalleryEntries, captureIds: readonly string[], mode: GalleryRestoreMode): GalleryRestoreSummary {
+    return restorePlan(imported, captureIds, mode).summary;
+  },
+  restore(imported: GalleryEntries, captureIds: readonly string[], mode: GalleryRestoreMode): GalleryRestoreSummary {
+    // Re-read/recompute at commit time so edits after the preview are retained by merge mode.
+    const plan = restorePlan(imported, captureIds, mode);
+    if (plan.summary.changed) write(plan.entries);
+    return plan.summary;
+  },
   get: (id: string): GalleryEntry => read()[id] ?? emptyEntry(),
   set(id: string, patch: Partial<GalleryEntry>) { update(id, current => ({ ...current, ...patch })); },
   setMany(ids: readonly string[], patch: Partial<GalleryEntry>) {

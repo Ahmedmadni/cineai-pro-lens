@@ -2,7 +2,7 @@
 // Timeline groups (اليوم / أمس / تاريخ), search, filters, favorites,
 // storage indicator and lightweight windowing for large libraries.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, Search, Star, Video, Image as ImageIcon, HardDrive, CheckSquare, Square } from "lucide-react";
+import { X, Search, Star, Video, Image as ImageIcon, HardDrive, CheckSquare, Square, ArchiveRestore } from "lucide-react";
 import type { Capture } from "../../types";
 import { useGalleryLibrary, useStorageEstimate } from "../../engine/gallery/useGalleryLibrary";
 import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter } from "../../engine/gallery/galleryQuery";
@@ -10,6 +10,7 @@ import type { GalleryEntry } from "../../engine/gallery/store";
 import { GalleryBulkActions } from "./GalleryBulkActions";
 import { ExportCenter } from "./ExportCenter";
 import { ExportTasks, ExportTasksLauncher } from "./ExportTasks";
+import { GalleryBackup } from "./GalleryBackup";
 
 type Filter = GalleryFilter;
 
@@ -38,6 +39,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [exportTargets, setExportTargets] = useState<Capture[] | null>(null);
   const [showExportTasks, setShowExportTasks] = useState(false);
+  const [showBackup, setShowBackup] = useState(false);
 
   const albums = useMemo(() => galleryAlbums(captures, lib.entries), [captures, lib.entries]);
   const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album }),
@@ -156,6 +158,8 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
           {typeof album === "string" && !albums.includes(album) && <option value={`album:${album}`}>{album} (فارغ)</option>}
           {albums.map(name => <option key={name} value={`album:${name}`}>{name}</option>)}
         </select>
+        <button type="button" onClick={() => setShowBackup(true)} aria-label="نسخ تنظيم المعرض واستعادته"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-white"><ArchiveRestore className="h-5 w-5" /></button>
       </div>
 
       {selecting && <GalleryBulkActions count={selectedIds.length} matchingCount={filtered.length} albums={lib.albums}
@@ -217,6 +221,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
 
       {exportTargets && <ExportCenter captures={exportTargets} onClose={() => setExportTargets(null)} />}
       {showExportTasks && <ExportTasks onClose={() => setShowExportTasks(false)} />}
+      {showBackup && <GalleryBackup captures={captures} onClose={() => setShowBackup(false)} />}
       {storage && (
         <div className="flex items-center gap-2 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[10px] text-white/50">
           <HardDrive className="h-3.5 w-3.5" />

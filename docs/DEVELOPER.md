@@ -210,3 +210,27 @@ marker resets for a new attempt. No automatic publication retry was added.
 The monitor shares pause/resume state and keeps the existing in-memory lifetime.
 It does not reconstruct download confirmations or restore jobs across app restarts.
 
+### Gallery organization backup and restore
+
+Gallery backup exports the strict metadata snapshot as a versioned JSON envelope
+(`app`, `kind`, `version`, `exportedAt`, `entries`). It contains albums, tags and
+favorites only, not media Blobs or export jobs. Input is limited to 2 MiB UTF-8 and
+10,000 entries; the UI checks file size before reading. The old smart-archive raw
+metadata export remains importable after the same complete record validation.
+
+Restore previews matched, missing and changed record counts. Only IDs belonging
+to captures currently present in the gallery can change; there is no filename
+matching or media recreation. Merge unions tags/favorites and retains an existing
+nonempty album. Explicit replace mode uses imported fields only for matching IDs.
+The commit re-reads current metadata and recomputes the plan, writes once, and
+notifies only after success. Corrupt current storage is not silently overwritten;
+unmatched records, unrelated metadata and original media remain untouched. No-op
+plans perform no write. File reads ignore stale results after reselection/close.
+
+Browser delivery requests a JSON download. Native delivery stages a UTF-8 document
+in the app cache and opens the OS share sheet, bypassing MediaStore's image/video
+path. The existing FileProvider permits this cache path. Staged files remain for
+recipients to finish reading and eventual OS cache eviction; the cache itself is
+not a durable backup. Users must save/share a copy outside the app. Native share
+recipient/device validation remains separate from mocked SDK and browser tests.
+
