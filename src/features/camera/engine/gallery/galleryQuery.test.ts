@@ -13,6 +13,14 @@ const entries = { one: { favorite: true, tags: ["موقع الرياض"], album:
 afterEach(() => vi.unstubAllEnvs());
 
 describe("gallery album queries", () => {
+  it("combines an exact tag with album, media and text filters", () => {
+    expect(filterGallery(captures, entries, { filter: "photo", query: "GOLDEN", album: "أعمال", tag: "موقع الرياض" }).map(c => c.id)).toEqual(["one"]);
+    expect(filterGallery(captures, entries, { filter: "video", query: "", tag: "موقع الرياض" })).toEqual([]);
+  });
+  it("keeps exact-tag browsing distinct from fuzzy text search", () => {
+    expect(filterGallery(captures, entries, { filter: "all", query: "موقع" })).toHaveLength(1);
+    expect(filterGallery(captures, entries, { filter: "all", query: "", tag: "موقع" })).toEqual([]);
+  });
   it("combines type, favorite, album and tag searches", () => {
     expect(filterGallery(captures, entries, { filter: "favorite", query: " الرياض ", album: "أعمال" }).map(c => c.id)).toEqual(["one"]);
     expect(filterGallery(captures, entries, { filter: "video", query: "", album: "أعمال" }).map(c => c.id)).toEqual(["two"]);

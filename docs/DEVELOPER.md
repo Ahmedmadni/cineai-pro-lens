@@ -250,3 +250,19 @@ The active gallery album filter follows the new destination or unfiled view afte
 success, and selection is cleared. Cross-window writes retain the existing
 non-transactional limitation; album membership is recomputed at commit time.
 
+### Tag management and exact-tag browsing
+
+The gallery tag manager lists live/unavailable member counts and supports previewed
+rename, explicit merge into an existing tag, and removal of an exact tag. It covers
+all stored members independently of gallery filters. Rename collisions require
+merge; overlapping source/destination tags are deduplicated without changing
+unrelated tag order, albums, favorites or media. Commit re-reads current membership
+and destination existence, writes/notifies once, and retains failed drafts/data.
+
+View-tag adds an exact, case-sensitive tag condition to the existing search/type/
+album/favorite filters. A removable chip identifies that condition. Selection and
+render limits reset on tag changes; actions still intersect with current matches.
+The filter follows rename/merge and clears when its tag is removed. Operations
+change saved metadata only; future automatic plugin tagging rules are unchanged.
+Cross-window metadata writes retain the existing non-transactional limitation.
+
