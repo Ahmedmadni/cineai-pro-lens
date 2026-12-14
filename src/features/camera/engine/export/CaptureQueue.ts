@@ -23,6 +23,7 @@ export type Job = {
   batchId?: string;
   meta?: Partial<CaptureMetadata>;
   committing?: boolean;
+  publicationStarted?: boolean;
   run: (report: (p: number) => void, signal: AbortSignal, beginCommit: () => void) => Promise<void>;
 };
 
@@ -72,6 +73,18 @@ export class CaptureQueue {
     if (this.controllers.has(id)) return;
     this.jobs.delete(id); this.emit();
   }
+  isBusy(id: string) { return this.controllers.has(id); }
+  clearFinished(ids: readonly string[]): number {
+    let removed = 0;
+    for (const id of new Set(ids)) {
+      const job = this.jobs.get(id);
+      if (!job || this.controllers.has(id) || job.committing || !["done", "cancelled"].includes(job.status)) continue;
+      this.jobs.delete(id);
+      removed++;
+    }
+    if (removed) this.emit();
+    return removed;
+  }
   pause() { this.paused = true; this.emit(); }
   resume() { this.paused = false; this.emit(); void this.drain(); }
   isPaused() { return this.paused; }
@@ -94,7 +107,7 @@ export class CaptureQueue {
         const next = this.list().find((j) => j.status === "pending");
         if (!next) break;
         next.status = "running"; next.attempts++; next.updatedAt = Date.now(); next.error = undefined;
-        next.committing = false;
+        next.committing = false; next.publicationStarted = false;
         const ctrl = new AbortController();
         this.controllers.set(next.id, ctrl);
         this.emit();
@@ -104,7 +117,7 @@ export class CaptureQueue {
             if (!ctrl.signal.aborted) { next.progress = Math.max(0, Math.min(1,p)); next.updatedAt = Date.now(); this.emit(); }
           }, ctrl.signal, () => {
             if (ctrl.signal.aborted) throw new Error("cancelled");
-            next.committing = true; this.emit();
+            next.committing = true; next.publicationStarted = true; this.emit();
           });
           if (ctrl.signal.aborted) next.status = "cancelled";
           else { next.status = "done"; next.progress = 1; next.run = completedRun; }

@@ -960,7 +960,7 @@ export function CameraScreen() {
             latest={captures[0]}
             onShutter={triggerShutter}
             onFlip={flipCamera}
-            onOpenGallery={() => (captures.length > 1 ? setShowGallery(true) : captures[0] && setPreview(captures[0]))}
+            onOpenGallery={() => (captures.length === 1 ? setPreview(captures[0]) : setShowGallery(true))}
             onPauseToggle={() => (paused ? resumeRec() : pauseRec())}
           />
         </div>
@@ -1181,3 +1181,4 @@ export function CameraScreen() {
     </div>
   );
 }
+

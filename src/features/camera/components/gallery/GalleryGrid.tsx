@@ -9,6 +9,7 @@ import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type Gall
 import type { GalleryEntry } from "../../engine/gallery/store";
 import { GalleryBulkActions } from "./GalleryBulkActions";
 import { ExportCenter } from "./ExportCenter";
+import { ExportTasks, ExportTasksLauncher } from "./ExportTasks";
 
 type Filter = GalleryFilter;
 
@@ -36,6 +37,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [exportTargets, setExportTargets] = useState<Capture[] | null>(null);
+  const [showExportTasks, setShowExportTasks] = useState(false);
 
   const albums = useMemo(() => galleryAlbums(captures, lib.entries), [captures, lib.entries]);
   const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album }),
@@ -113,6 +115,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
             className="h-10 w-full rounded-full bg-white/10 pr-9 pl-3 text-sm text-white placeholder:text-white/40 outline-none focus:ring-2 focus:ring-primary/60"
           />
         </div>
+        <ExportTasksLauncher onClick={() => setShowExportTasks(true)} />
         <button type="button" aria-pressed={selecting} aria-label={selecting ? "إنهاء التحديد" : "تحديد لقطات"}
           onClick={() => { setSelecting(value => !value); setSelected(new Set()); setNotice(null); }}
           className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${selecting ? "bg-primary text-primary-foreground" : "bg-white/10 text-white"}`}>
@@ -213,6 +216,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
       </div>
 
       {exportTargets && <ExportCenter captures={exportTargets} onClose={() => setExportTargets(null)} />}
+      {showExportTasks && <ExportTasks onClose={() => setShowExportTasks(false)} />}
       {storage && (
         <div className="flex items-center gap-2 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[10px] text-white/50">
           <HardDrive className="h-3.5 w-3.5" />

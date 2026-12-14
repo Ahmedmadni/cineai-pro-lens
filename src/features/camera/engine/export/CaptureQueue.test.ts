@@ -1,6 +1,76 @@
 import { describe, it, expect, vi } from "vitest";
 import { CaptureQueue } from "./CaptureQueue";
 describe("export queue ownership", () => {
+  it("clears only selected finished/cancelled history and preserves errors and other batches", async () => {
+    const q = new CaptureQueue();
+    q.pause();
+    const jobs = q.enqueueMany([
+      { kind: "export", priority: 1, label: "done", batchId: "a", maxAttempts: 1, run: async () => {} },
+      { kind: "export", priority: 1, label: "cancel", batchId: "a", maxAttempts: 1, run: async () => {} },
+      { kind: "export", priority: 1, label: "error", batchId: "a", maxAttempts: 1, run: async () => { throw new Error("retryable"); } },
+      { kind: "export", priority: 1, label: "other", batchId: "b", maxAttempts: 1, run: async () => {} },
+    ]);
+    q.cancel(jobs[1].id);
+    q.resume();
+    await vi.waitFor(() => expect(jobs[3].status).toBe("done"));
+    const listener = vi.fn();
+    q.subscribe(listener);
+    listener.mockClear();
+    expect(q.clearFinished([jobs[0].id, jobs[1].id, jobs[0].id, jobs[2].id, "missing"])).toBe(2);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(q.list().map(job => job.id)).toEqual([jobs[2].id, jobs[3].id]);
+    expect(jobs[2].status).toBe("error");
+  });
+
+  it("retains a cancelled job until its active owner has finished cleanup", async () => {
+    const q = new CaptureQueue();
+    let finish!: () => void;
+    const run = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const job = q.enqueue({ kind: "export", priority: 1, label: "settling", maxAttempts: 1, run });
+    q.cancel(job.id);
+    expect(q.isBusy(job.id)).toBe(true);
+    expect(q.clearFinished([job.id])).toBe(0);
+    q.retry(job.id);
+    expect(run).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.waitFor(() => expect(q.isBusy(job.id)).toBe(false));
+    expect(q.clearFinished([job.id])).toBe(1);
+    expect(q.list()).toEqual([]);
+  });
+
+  it("tracks uncertain publication separately from a later preparation failure", async () => {
+    const q = new CaptureQueue();
+    const run = vi.fn()
+      .mockImplementationOnce(async (_report, _signal, beginCommit) => { beginCommit(); throw new Error("uncertain save"); })
+      .mockRejectedValue(new Error("preparation failed"));
+    const job = q.enqueue({ kind: "export", priority: 1, label: "phase", maxAttempts: 2, run });
+    await vi.waitFor(() => expect(job.status).toBe("error"));
+    expect(job.publicationStarted).toBe(true);
+    expect(job.attempts).toBe(1);
+    expect(q.clearFinished([job.id])).toBe(0);
+    q.retry(job.id);
+    await vi.waitFor(() => expect(job.attempts === 2 && job.status === "error").toBe(true));
+    expect(job.publicationStarted).toBe(false);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not clear an active publication or emit a spurious history update", async () => {
+    const q = new CaptureQueue();
+    let finish!: () => void;
+    const job = q.enqueue({ kind: "export", priority: 1, label: "publishing", maxAttempts: 1,
+      run: async (_report, _signal, beginCommit) => { beginCommit(); await new Promise<void>(resolve => { finish = resolve; }); } });
+    const listener = vi.fn();
+    q.subscribe(listener);
+    listener.mockClear();
+    expect(q.clearFinished([job.id])).toBe(0);
+    expect(q.clearFinished([])).toBe(0);
+    expect(listener).not.toHaveBeenCalled();
+    expect(job.publicationStarted).toBe(true);
+    finish();
+    await vi.waitFor(() => expect(q.isBusy(job.id)).toBe(false));
+    expect(q.clearFinished([job.id])).toBe(1);
+  });
+
   it("clears a transient error after a successful preparation retry", async () => {
     const q = new CaptureQueue();
     const run = vi.fn().mockRejectedValueOnce(new Error("transient")).mockResolvedValueOnce(undefined);
