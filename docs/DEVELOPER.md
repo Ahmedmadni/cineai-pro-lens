@@ -171,3 +171,24 @@ The UI retains selected items and the album draft on failure, with an error and
 retry path. Cross-window edits still have the existing non-transactional limit.
 This phase organizes metadata only; it does not bulk-delete or export media.
 
+### Batch export
+
+Selection mode opens the shared export center with a fixed list of current
+matching captures. One start registers the entire batch before execution and
+disables repeat submission in that panel session. Jobs run serially through the
+existing queue. Photo settings are copied at enqueue time; videos retain their
+original bytes/container. Sanitized filenames receive a per-batch sequence suffix
+after truncation to avoid collisions within a batch, even with fixed templates.
+
+The queue's paused state is shared across mounted/reopened panels. Batch cancel
+affects only that batch and preserves any job already in final publication.
+Individual errors do not stop later files. Preparation can retry before commit;
+uncertain platform publication is never automatically retried. Successful jobs
+release their source-processing closures while retaining lightweight history.
+
+Progress/status describes export requests. Web download requests do not prove
+that the browser accepted multiple downloads or completed disk writes; the UI
+explains this. The in-memory queue survives panel closure while the app remains
+open, not app restarts. This is individual-file export, not an archive or video
+transcode. Android MediaStore acceptance and hardware testing remain separate.
+

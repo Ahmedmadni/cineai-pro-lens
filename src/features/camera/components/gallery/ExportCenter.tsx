@@ -1,90 +1,42 @@
-import { saveMedia } from "@/features/platform/native";
-import { videoFormat } from "../../engine/video/videoFormat";
-import { exportFile, safeExportName } from "../../engine/export/exportFile";
 // Wave C3 — Export center.
 // Format / quality / resolution / watermark / filename template, plus a live
 // background queue view (pause, resume, cancel, retry) backed by CaptureQueue.
 import { useState } from "react";
+import { createExportJobs } from "../../engine/export/exportJobs";
 import { X, Play, Pause, RotateCcw, Trash2, Upload } from "lucide-react";
 import type { Capture } from "../../types";
 import { useCaptureQueue } from "../../engine/export/useCaptureQueue";
-import { encodeCanvas, exportDimensions, formatFilename, type ImageFormat } from "../../engine/export/encoders";
-import { decodeExportImage } from "../../engine/export/decodeExportImage";
+import type { ImageFormat } from "../../engine/export/encoders";
 
-type Props = { capture: Capture; onClose: () => void };
+type Props = { onClose: () => void } & ({ capture: Capture; captures?: never } | { captures: Capture[]; capture?: never });
 
 const FORMATS: ImageFormat[] = ["jpeg", "png", "webp", "avif"];
 const WIDTHS = [0, 1080, 1920, 2560, 3840];
 
-function stamp(canvas: HTMLCanvasElement, text: string) {
-  const ctx = canvas.getContext("2d")!;
-  const size = Math.max(14, Math.round(canvas.width * 0.025));
-  ctx.font = `600 ${size}px system-ui, sans-serif`;
-  ctx.fillStyle = "rgba(255,255,255,0.85)";
-  ctx.shadowColor = "rgba(0,0,0,0.6)";
-  ctx.shadowBlur = size * 0.5;
-  ctx.textBaseline = "bottom";
-  ctx.fillText(text, size * 0.8, canvas.height - size * 0.8);
-}
-
-export function ExportCenter({ capture, onClose }: Props) {
+export function ExportCenter(props: Props) {
+  const { onClose } = props;
+  const targets = props.captures ?? (props.capture ? [props.capture] : []);
   const queue = useCaptureQueue();
   const [format, setFormat] = useState<ImageFormat>("jpeg");
   const [quality, setQuality] = useState(0.92);
   const [maxWidth, setMaxWidth] = useState(0);
   const [watermark, setWatermark] = useState("");
   const [template, setTemplate] = useState("cineai-{mode}-{id}");
-  const [paused, setPaused] = useState(false);
-
-  const isPhoto = capture.type === "photo";
-
+  const [batchId, setBatchId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const hasPhotos = targets.some(capture => capture.type === "photo");
+  const hasVideos = targets.some(capture => capture.type === "video");
+  const jobs = batchId ? queue.jobs.filter(job => job.batchId === batchId) : queue.jobs;
+  const cancellable = jobs.some(job => !job.committing && ["pending", "running", "paused"].includes(job.status));
   const start = () => {
-    const name = safeExportName(formatFilename(template, {
-      mode: capture.mode,
-      id: capture.id.slice(0, 8),
-      date: new Date(capture.createdAt).toISOString().slice(0, 10),
-      filter: capture.filter,
-    }));
-
-    queue.enqueue({
-      kind: "export",
-      priority: 8,
-      maxAttempts: 2,
-      label: `${name}.${isPhoto ? (format === "jpeg" ? "jpg" : format) : videoFormat(capture.blob.type).extension}`,
-      run: async (report, signal, beginCommit) => {
-        const check = () => { if (signal.aborted) throw new Error("cancelled"); };
-        check();
-        report(0.1);
-        let blob: Blob;
-        if (isPhoto) {
-          const img = await decodeExportImage(capture.blob, signal);
-          check();
-          report(0.4);
-          const c = document.createElement("canvas");
-          const size = exportDimensions(img.naturalWidth, img.naturalHeight, maxWidth);
-          c.width = size.width;
-          c.height = size.height;
-          try {
-            const ctx = c.getContext("2d");
-            if (!ctx) throw new Error("تعذر تجهيز الصورة");
-            ctx.drawImage(img, 0, 0, c.width, c.height);
-            if (watermark.trim()) stamp(c, watermark.trim());
-            blob = await encodeCanvas(c, { format, quality, signal });
-          } finally { c.width = c.height = 1; }
-        } else {
-
-          blob = capture.blob;
-        }
-        report(0.85);
-        check();
-        const { extension, mime } = exportFile(blob.type, isPhoto);
-        if (!blob.size) throw new Error("ملف فارغ");
-        beginCommit();
-        const result = await saveMedia({ blob, fileName: `${name}.${extension}`, mimeType: mime });
-        if (!result.ok) throw new Error(result.error || "تعذر تصدير الملف");
-        report(1);
-      },
-    });
+    if (batchId || !targets.length) return;
+    try {
+      const id = crypto.randomUUID();
+      const inputs = createExportJobs(targets, { format, quality, maxWidth, watermark, template }, id);
+      queue.enqueueMany(inputs);
+      setBatchId(id);
+      setError(null);
+    } catch (error) { setError(error instanceof Error ? error.message : "تعذر بدء التصدير"); }
   };
 
   return (
@@ -100,7 +52,11 @@ export function ExportCenter({ capture, onClose }: Props) {
           </button>
         </div>
 
-        {isPhoto && (
+        <p className="mb-3 text-xs text-white/60">{targets.length} لقطة · تتم معالجة الملفات بالتتابع.</p>
+        {hasVideos && <p className="mb-3 text-xs text-white/60">الفيديو يُصدّر بصيغته الأصلية؛ إعدادات الصور لا تُطبّق عليه.</p>}
+        <p className="mb-3 text-[11px] text-white/50">في المتصفح، راجع التنزيلات واسمح بتنزيل عدة ملفات عند طلب الإذن. اكتمال الطلب هنا لا يؤكد اكتمال التنزيل على القرص.</p>
+        {error && <p role="alert" className="mb-3 text-xs text-destructive">{error}</p>}
+        {hasPhotos && (
           <>
             <p className="mb-1.5 text-[11px] font-bold text-white/60">الصيغة</p>
             <div className="mb-3 flex gap-1.5">
@@ -160,29 +116,35 @@ export function ExportCenter({ capture, onClose }: Props) {
 
         <button
           onClick={start}
-          className="mb-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-bold text-primary-foreground"
+          disabled={!!batchId || !targets.length}
+          className="mb-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-bold text-primary-foreground disabled:opacity-40"
         >
-          <Upload className="h-4 w-4" /> بدء التصدير
+          <Upload className="h-4 w-4" /> {batchId ? "أضيفت اللقطات إلى الطابور" : `بدء تصدير ${targets.length} لقطة`}
         </button>
 
+        {batchId && <div className="mb-3 space-y-2">
+          <p role="status" className="text-xs text-white/70">طلبات مكتملة: {jobs.filter(job => job.status === "done").length} · فشل: {jobs.filter(job => job.status === "error").length} · ملغى: {jobs.filter(job => job.status === "cancelled").length}</p>
+          <button type="button" disabled={!cancellable} onClick={() => queue.cancelBatch(batchId)}
+            className="rounded-xl bg-white/10 px-3 py-2 text-xs text-white disabled:opacity-40">إلغاء المتبقي من الدفعة</button>
+          <p className="text-[11px] text-white/50">يمكنك إغلاق اللوحة ومتابعة التصدير ما دام التطبيق مفتوحًا. إلغاء المتبقي لا يوقف ملفًا بدأ حفظه النهائي.</p>
+        </div>}
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-[11px] font-bold text-white/60">قائمة المهام ({queue.jobs.length})</span>
+          <span className="text-[11px] font-bold text-white/60">قائمة المهام ({jobs.length})</span>
           <button
             onClick={() => {
-              if (paused) queue.resume();
+              if (queue.paused) queue.resume();
               else queue.pause();
-              setPaused((p) => !p);
             }}
             className="flex items-center gap-1 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white"
           >
-            {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-            {paused ? "استئناف" : "إيقاف مؤقت"}
+            {queue.paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+            {queue.paused ? "استئناف الطابور" : "إيقاف الطابور مؤقتًا"}
           </button>
         </div>
 
         <div className="space-y-1.5">
-          {queue.jobs.length === 0 && <p className="py-4 text-center text-[11px] text-white/40">لا توجد مهام</p>}
-          {queue.jobs.map((j) => (
+          {jobs.length === 0 && <p className="py-4 text-center text-[11px] text-white/40">لا توجد مهام</p>}
+          {jobs.map((j) => (
             <div key={j.id} className="rounded-xl bg-white/5 p-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-[11px] text-white/90">{j.label}</span>
@@ -197,14 +159,14 @@ export function ExportCenter({ capture, onClose }: Props) {
                   </button>
                 </div>
               </div>
-              <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/10">
+              <div role="progressbar" aria-label={j.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(j.progress * 100)} className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/10">
                 <div
                   className={`h-full transition-all ${j.status === "error" ? "bg-destructive" : "bg-primary"}`}
                   style={{ width: `${Math.round(j.progress * 100)}%` }}
                 />
               </div>
               <p className="mt-1 text-[10px] text-white/40">
-                {j.committing ? "جارٍ الحفظ النهائي" : j.status} {j.error ? `· ${j.error}` : ""}
+                {j.committing ? "جارٍ الحفظ النهائي" : ({ pending: "بانتظار الدور", running: "جارٍ التجهيز", done: "اكتمل طلب التصدير", error: "تعذر التصدير", cancelled: "ملغى", paused: "متوقف مؤقتًا" }[j.status])} {j.error ? `· ${j.error}` : ""}
               </p>
             </div>
           ))}
