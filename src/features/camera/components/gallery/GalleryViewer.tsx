@@ -39,7 +39,7 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
           <p className="text-[10px] text-white/40">{current.mode} · {new Date(current.createdAt).toLocaleTimeString()}</p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => lib.toggleFavorite(current.id)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="مفضلة">
+          <button onClick={() => lib.toggleFavorite(current.id)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="مفضلة" aria-pressed={fav}>
             <Star className={`h-5 w-5 ${fav ? "fill-primary text-primary" : ""}`} />
           </button>
           <button onClick={() => setShowMeta(true)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="التفاصيل">
@@ -56,7 +56,8 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
           </button>
         </div>
       </div>
-      <div className="flex flex-1 items-center justify-center p-4">
+      {lib.error && <p role="alert" className="mx-4 rounded-xl bg-destructive/15 p-3 text-xs text-white">{lib.error}</p>}
+      <div className="flex min-h-0 flex-1 items-center justify-center p-4">
         {current.type === "photo" ? (
           <img src={current.url} alt="" className="max-h-full max-w-full object-contain" />
         ) : (
@@ -89,3 +90,4 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
     </div>
   );
 }
+

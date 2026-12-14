@@ -1,8 +1,8 @@
 // Wave C3 — Metadata inspector drawer.
 // Full EXIF-style readout of the capture sidecar + tags + JSON export.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { probeVideo, type VideoProbe } from "../../engine/video/probeVideo";
-import { X, Copy, Download, Star, Tag } from "lucide-react";
+import { X, Copy, Download, Star, Tag, Folder } from "lucide-react";
 import type { Capture } from "../../types";
 import { MetadataStore } from "../../engine/metadata/sidecar";
 import { emptyMetadata, type CaptureMetadata } from "../../engine/metadata/schema";
@@ -22,6 +22,12 @@ export function MetadataInspector({ capture, onClose }: Props) {
   const lib = useGalleryLibrary();
   const entry = lib.entry(capture.id);
   const [tagDraft, setTagDraft] = useState("");
+  const [albumDraft, setAlbumDraft] = useState(entry.album ?? "");
+  const albumInputId = useId();
+  useEffect(() => {
+    setAlbumDraft(entry.album ?? "");
+  }, [capture.id, entry.album]);
+  useEffect(() => setTagDraft(""), [capture.id]);
   const [observed, setObserved] = useState<{ id: string; value: VideoProbe | null } | null>(null);
   useEffect(() => {
     if (capture.type !== "video") return;
@@ -69,7 +75,7 @@ export function MetadataInspector({ capture, onClose }: Props) {
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-bold text-white">تفاصيل اللقطة</h2>
           <div className="flex gap-2">
-            <button onClick={() => lib.toggleFavorite(capture.id)} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="مفضلة">
+            <button onClick={() => lib.toggleFavorite(capture.id)} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="مفضلة" aria-pressed={entry.favorite}>
               <Star className={`h-4 w-4 ${entry.favorite ? "fill-primary text-primary" : "text-white"}`} />
             </button>
             <button onClick={copy} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="نسخ JSON">
@@ -83,6 +89,8 @@ export function MetadataInspector({ capture, onClose }: Props) {
             </button>
           </div>
         </div>
+
+        {lib.error && <p role="alert" className="mb-3 rounded-xl bg-destructive/15 p-3 text-xs text-white">{lib.error}</p>}
 
         <Row label="المعرف" value={capture.id.slice(0, 8)} />
         <Row label="التاريخ" value={new Date(meta.createdAt).toLocaleString("ar")} />
@@ -108,6 +116,31 @@ export function MetadataInspector({ capture, onClose }: Props) {
         <Row label="الحجم" value={`${(((capture.blob?.size ?? 0) / 1024 / 1024) || 0).toFixed(2)} MB`} />
         <Row label="إصدار المعالجة" value={meta.version} />
 
+        <form className="mt-4" onSubmit={event => {
+          event.preventDefault();
+          if (lib.setAlbum(capture.id, albumDraft.trim() || null)) setAlbumDraft(albumDraft.trim());
+        }}>
+          <label htmlFor={albumInputId} className="mb-2 flex items-center gap-1 text-xs font-bold text-white/70">
+            <Folder className="h-3.5 w-3.5" /> الألبوم
+          </label>
+          <p className="mb-2 text-[11px] text-white/50">اختر ألبومًا موجودًا أو اكتب اسمًا جديدًا. اتركه فارغًا لإزالة اللقطة من الألبوم.</p>
+          <div className="flex gap-2">
+            <input
+              id={albumInputId}
+              list={`${albumInputId}-options`}
+              value={albumDraft}
+              onChange={event => setAlbumDraft(event.target.value)}
+              placeholder="اسم الألبوم"
+              className="h-10 min-w-0 flex-1 rounded-xl bg-white/10 px-3 text-xs text-white outline-none focus:ring-2 focus:ring-primary/60"
+            />
+            <datalist id={`${albumInputId}-options`}>
+              {lib.albums.map(name => <option key={name} value={name} />)}
+            </datalist>
+            <button type="submit" className="rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground">حفظ</button>
+          </div>
+          <p className="mt-2 text-[11px] text-white/60" aria-live="polite">الألبوم المحفوظ: {entry.album ?? "بدون ألبوم"}</p>
+        </form>
+
         <div className="mt-4">
           <div className="mb-2 flex items-center gap-1 text-xs font-bold text-white/70">
             <Tag className="h-3.5 w-3.5" /> الوسوم
@@ -127,14 +160,14 @@ export function MetadataInspector({ capture, onClose }: Props) {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              lib.addTag(capture.id, tagDraft);
-              setTagDraft("");
+              if (lib.addTag(capture.id, tagDraft)) setTagDraft("");
             }}
           >
             <input
               value={tagDraft}
               onChange={(e) => setTagDraft(e.target.value)}
               placeholder="أضف وسمًا واضغط Enter"
+              aria-label="وسم جديد"
               className="h-9 w-full rounded-full bg-white/10 px-3 text-xs text-white placeholder:text-white/40 outline-none focus:ring-2 focus:ring-primary/60"
             />
           </form>
@@ -143,3 +176,4 @@ export function MetadataInspector({ capture, onClose }: Props) {
     </div>
   );
 }
+
