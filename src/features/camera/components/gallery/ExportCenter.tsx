@@ -8,21 +8,13 @@ import { useState } from "react";
 import { X, Play, Pause, RotateCcw, Trash2, Upload } from "lucide-react";
 import type { Capture } from "../../types";
 import { useCaptureQueue } from "../../engine/export/useCaptureQueue";
-import { encodeCanvas, formatFilename, type ImageFormat } from "../../engine/export/encoders";
+import { encodeCanvas, exportDimensions, formatFilename, type ImageFormat } from "../../engine/export/encoders";
+import { decodeExportImage } from "../../engine/export/decodeExportImage";
 
 type Props = { capture: Capture; onClose: () => void };
 
 const FORMATS: ImageFormat[] = ["jpeg", "png", "webp", "avif"];
 const WIDTHS = [0, 1080, 1920, 2560, 3840];
-
-async function loadBitmap(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = url;
-  });
-}
 
 function stamp(canvas: HTMLCanvasElement, text: string) {
   const ctx = canvas.getContext("2d")!;
@@ -65,21 +57,19 @@ export function ExportCenter({ capture, onClose }: Props) {
         report(0.1);
         let blob: Blob;
         if (isPhoto) {
-          const sourceUrl = URL.createObjectURL(capture.blob);
-          let img: HTMLImageElement;
-          try { img = await loadBitmap(sourceUrl); } finally { URL.revokeObjectURL(sourceUrl); }
+          const img = await decodeExportImage(capture.blob, signal);
           check();
           report(0.4);
           const c = document.createElement("canvas");
-          const scale = maxWidth && img.width > maxWidth ? maxWidth / img.width : 1;
-          c.width = Math.round(img.width * scale);
-          c.height = Math.round(img.height * scale);
+          const size = exportDimensions(img.naturalWidth, img.naturalHeight, maxWidth);
+          c.width = size.width;
+          c.height = size.height;
           try {
             const ctx = c.getContext("2d");
             if (!ctx) throw new Error("تعذر تجهيز الصورة");
             ctx.drawImage(img, 0, 0, c.width, c.height);
             if (watermark.trim()) stamp(c, watermark.trim());
-            blob = await encodeCanvas(c, { format, quality });
+            blob = await encodeCanvas(c, { format, quality, signal });
           } finally { c.width = c.height = 1; }
         } else {
 
@@ -223,3 +213,4 @@ export function ExportCenter({ capture, onClose }: Props) {
     </div>
   );
 }
+

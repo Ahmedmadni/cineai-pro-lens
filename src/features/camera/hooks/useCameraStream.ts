@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceCapabilities, Facing, ResolutionKey } from "../types";
 import { RESOLUTIONS } from "../constants/specs";
 import { StreamRequestGate } from "./streamRequestGate";
-import { getCameraProvider, useAppLifecycle } from "@/features/platform/native";
+import { getCameraProvider, useAppLifecycle, type AppLifecycleState } from "@/features/platform/native";
 
 type Params = {
   facing: Facing;
@@ -119,7 +119,7 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   const startRef = useRef(start);
   startRef.current = start;
   useAppLifecycle(
-    useCallback((state) => {
+    useCallback((state: AppLifecycleState) => {
       const wasBackground = background.current;
       background.current = state === "background";
       if (background.current) {
@@ -159,3 +159,4 @@ export function useCameraStream({ facing, resolution, fps, audio }: Params) {
   }, []);
   return { videoRef, streamRef, error, ready, caps, start, applyConstraints, suspendPreview, resumePreview };
 }
+

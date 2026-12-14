@@ -111,3 +111,26 @@ Feature-flag defaults gate dev-only surfaces (dashboard, diagnostics).
 - Plugins run in the main thread today but MUST be feature-flagged
   (`plugins.enabled`) and must not have access to secrets.
 - Storage is scoped to `localStorage` and IndexedDB under `cineai:*` keys.
+
+
+## Image export lifecycle
+
+Photo export decodes the local Blob with `decodeExportImage`, with a 15-second
+bound and cancellation through the queue's AbortSignal. Object URLs, callbacks
+and timers are released on success, failure, timeout and cancellation. Invalid or
+empty images fail before publication.
+
+Both export canvases share `exportDimensions`: preserve aspect ratio without
+upscaling, round to whole pixels and keep each axis at least one pixel. The
+encoder has a 30-second callback bound, accepts the same cancellation signal and
+releases its canvas even if drawing or encoding throws. It rejects a browser's
+fallback container rather than exporting it under the requested extension.
+
+Cancellation is available before `beginCommit`; final platform publication retains
+its existing protection against cancellation and automatic duplicate retries.
+These bounds cover the asynchronous waits; synchronous canvas drawing still runs
+on the main thread. Real WebView performance requires device validation.
+
+Regression tests are colocated in `engine/export`, including a queue integration
+case that cancels stalled decoding and allows the next job to finish.
+
