@@ -234,3 +234,19 @@ recipients to finish reading and eventual OS cache eviction; the cache itself is
 not a durable backup. Users must save/share a copy outside the app. Native share
 recipient/device validation remains separate from mocked SDK and browser tests.
 
+### Album management
+
+The gallery album manager renames an album, explicitly merges it into an existing
+album, or removes its classification. Preview counts cover all stored members,
+including metadata for captures not currently available, independently of search,
+type and favorites filters. Live and unavailable member counts are shown separately.
+Renaming into an existing name is refused; merge must be selected explicitly.
+
+Commit re-reads current metadata, checks source/destination existence again,
+preserves tags/favorites, and writes the entire change once before notification.
+Quota/corrupt-data failures leave the store and draft intact. Same-name plans are
+no-ops; blank rename targets cannot unfile captures. No media is moved or deleted.
+The active gallery album filter follows the new destination or unfiled view after
+success, and selection is cleared. Cross-window writes retain the existing
+non-transactional limitation; album membership is recomputed at commit time.
+

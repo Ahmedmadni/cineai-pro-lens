@@ -5,6 +5,8 @@ export type GalleryEntry = { favorite: boolean; tags: string[]; album: string | 
 export type GalleryEntries = Record<string, GalleryEntry>;
 export type GalleryRestoreMode = "merge" | "replace";
 export type GalleryRestoreSummary = { matched: number; skipped: number; changed: number };
+export type AlbumChangeMode = "rename" | "merge" | "unfile";
+export type AlbumChangeSummary = { affected: number; target: string | null; existingInTarget: number };
 export const MAX_GALLERY_BACKUP_ENTRIES = 10_000;
 type Listener = (entries: GalleryEntries) => void;
 const listeners = new Set<Listener>();
@@ -98,9 +100,35 @@ function restorePlan(imported: GalleryEntries, captureIds: readonly string[], mo
   return { entries, summary: { matched, skipped: Object.keys(incoming).length - matched, changed } };
 }
 
+function albumChangePlan(source: string, target: string | null, mode: AlbumChangeMode) {
+  if (!["rename", "merge", "unfile"].includes(mode)) throw new Error("عملية الألبوم غير صالحة");
+  if (typeof source !== "string" || !source.trim()) throw new Error("اختر الألبوم المصدر");
+  const from = source.trim();
+  if (mode === "unfile" ? target !== null : typeof target !== "string" || !target.trim()) throw new Error("اختر اسم وجهة صالحًا");
+  const to = mode === "unfile" ? null : target!.trim();
+  const entries = read(true);
+  const ids = Object.keys(entries).filter(id => entries[id].album === from);
+  if (!ids.length) throw new Error("الألبوم المصدر لم يعد موجودًا. راجع الألبومات الحالية.");
+  const existingInTarget = to ? Object.values(entries).filter(entry => entry.album === to).length : 0;
+  if (to === from) return { entries, summary: { affected: 0, target: to, existingInTarget } };
+  if (mode === "rename" && existingInTarget) throw new Error("يوجد ألبوم بهذا الاسم. اختر عملية دمج الألبومات.");
+  if (mode === "merge" && !existingInTarget) throw new Error("ألبوم الوجهة لم يعد موجودًا. اختر ألبومًا حاليًا.");
+  for (const id of ids) entries[id] = { ...entries[id], album: to };
+  return { entries, summary: { affected: ids.length, target: to, existingInTarget } };
+}
+
 export const GalleryStore = {
   all: () => read(),
   snapshot: () => read(true),
+  previewAlbumChange(source: string, target: string | null, mode: AlbumChangeMode): AlbumChangeSummary {
+    return albumChangePlan(source, target, mode).summary;
+  },
+  changeAlbum(source: string, target: string | null, mode: AlbumChangeMode): AlbumChangeSummary {
+    // Re-read all album records at commit; never scope a rename to a search result.
+    const plan = albumChangePlan(source, target, mode);
+    if (plan.summary.affected) write(plan.entries);
+    return plan.summary;
+  },
   previewRestore(imported: GalleryEntries, captureIds: readonly string[], mode: GalleryRestoreMode): GalleryRestoreSummary {
     return restorePlan(imported, captureIds, mode).summary;
   },
