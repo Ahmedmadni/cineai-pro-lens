@@ -4,8 +4,9 @@ import { filterGallery, type GalleryQuery } from "../../engine/gallery/galleryQu
 import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
 import { GalleryGrid } from "./GalleryGrid";
 import { GalleryViewer } from "./GalleryViewer";
+import type { DeleteCaptureHandler } from "./CaptureDeleteDialog";
 
-type Props = { captures: Capture[]; onClose: () => void; onDelete: (id: string) => void; onDownload: (capture: Capture) => void };
+type Props = { captures: Capture[]; onClose: () => void; onDelete: DeleteCaptureHandler; onDownload: (capture: Capture) => void };
 
 /** Retain the grid session and navigate only its live matching results. */
 export function GalleryBrowser({ captures, onClose, onDelete, onDownload }: Props) {

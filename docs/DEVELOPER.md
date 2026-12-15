@@ -356,3 +356,21 @@ No new decoding canvas, image re-encoding, storage writes or dependency is added
 the existing image element supplies natural dimensions. Browser gesture checks
 do not replace physical multi-touch/device validation.
 
+### Confirmed single-capture deletion
+
+The viewer stages an immutable capture target in a confirmation dialog before
+calling the existing local-deletion handler. Cancel/Escape/backdrop make no delete
+request; cancel receives initial focus. Pending requests disable both buttons,
+trap focus and consume Escape/native back. A synchronous in-flight guard prevents
+duplicate requests before React commits the disabled state. Background viewer
+controls are inert/aria-hidden, and photo gestures are suspended.
+
+Deletion callbacks now return boolean or Promise<boolean>. CameraScreen forwards
+the actual local repository result. Only strict true closes the dialog; false or
+rejection presents retry feedback. Failed attempts retain the same staged target.
+Unmounted dialogs ignore late UI results; the persistence operation itself is not
+cancelled. Capture changes dismiss obsolete targets. The current local capture
+collection determines whether the viewer remains available after success, while
+GalleryBrowser retains its grid session. Exported device copies and organization
+metadata are outside this delete path. No bulk deletion or recovery bin is added.
+
