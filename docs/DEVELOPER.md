@@ -299,3 +299,20 @@ period and ordering. Changed dates/order clear selection, reset scrolling and
 restore the initial render window. Select-all and batch actions use the complete
 matching set. These are session view options and do not write metadata or media.
 
+### Viewer navigation and small screens
+
+The viewer separates its title/close controls from capture actions so narrow
+screens retain every action. It uses camera tokens and the shared camera Button
+variant. First/previous/next/last controls and a live position counter follow the
+caller's capture order without wrapping. Only 21 nearby thumbnails are mounted;
+the window follows the current capture, including first/last jumps. Photo thumbs
+are lazy and video thumbs use preload=none. Short screens use smaller thumbnails.
+
+The focused viewer handles RTL Left=next, Right=previous, Home/End and Escape.
+Modified/composing keys, editable fields, video controls and open details/export
+drawers do not trigger navigation. Focus returns to the opener when it still
+exists. Current capture changes dismiss stale drawers and remount media by ID,
+so video controls/playback belong to the selected file. Missing current IDs have
+no navigation targets and show an unavailable-list state. The existing caller
+continues to provide the full gallery; grid filter scope is not persisted here.
+
