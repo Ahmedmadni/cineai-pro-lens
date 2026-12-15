@@ -8,6 +8,7 @@ import { galleryNavigation } from "../../engine/gallery/galleryNavigation";
 import { MetadataInspector } from "./MetadataInspector";
 import { ExportCenter } from "./ExportCenter";
 import { PhotoPreview } from "./PhotoPreview";
+import { VideoPreview } from "./VideoPreview";
 import { CaptureDeleteDialog, type DeleteCaptureHandler } from "./CaptureDeleteDialog";
 
 type Props = {
@@ -95,7 +96,7 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
       {lib.error && <p role="alert" className="mx-3 rounded-xl bg-destructive/15 p-3 text-xs">{lib.error}</p>}
       <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden p-2">
         {current.type === "photo" ? <PhotoPreview key={`${current.id}:${current.url}`} src={current.url} interactive={!showMeta && !showExport && !deleteTarget} />
-          : <video key={current.id} src={current.url} controls autoPlay playsInline className="max-h-full max-w-full" />}
+          : <VideoPreview key={`${current.id}:${current.url}`} src={current.url} interactive={!showMeta && !showExport && !deleteTarget} />}
       </div>
       <div aria-label="التنقل بين اللقطات" className="flex shrink-0 items-center justify-center gap-1 px-3 py-1">
         <Button type="button" variant="camera" size="icon" className={controlClass} disabled={!navigation.previous} onClick={() => select(captures[0])} aria-label="أول لقطة"><ChevronsRight /></Button>
