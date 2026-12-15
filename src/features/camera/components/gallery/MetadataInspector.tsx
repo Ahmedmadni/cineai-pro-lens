@@ -1,6 +1,6 @@
 // Wave C3 — Metadata inspector drawer.
 // Full EXIF-style readout of the capture sidecar + tags + JSON export.
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { probeVideo, type VideoProbe } from "../../engine/video/probeVideo";
 import { X, Copy, Download, Star, Tag, Folder } from "lucide-react";
 import type { Capture } from "../../types";
@@ -8,6 +8,7 @@ import { MetadataStore } from "../../engine/metadata/sidecar";
 import { emptyMetadata, type CaptureMetadata } from "../../engine/metadata/schema";
 import { describeUnverifiedColorSpace } from "../../engine/color/outputPolicy";
 import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
+import { copyCaptureMetadata, exportCaptureMetadataFile } from "../../engine/gallery/metadataFile";
 
 type Props = { capture: Capture; onClose: () => void };
 
@@ -25,6 +26,13 @@ export function MetadataInspector({ capture, onClose }: Props) {
   const [albumEdit, setAlbumEdit] = useState<{ id: string; value: string } | null>(null);
   const albumDraft = albumEdit?.id === capture.id ? albumEdit.value : entry.album ?? "";
   const albumInputId = useId();
+  const alive = useRef(true);
+  const actionOwner = useRef<symbol | null>(null);
+  const captureId = useRef(capture.id); captureId.current = capture.id;
+  const [busy, setBusy] = useState<"copy" | "export" | null>(null);
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => setFeedback(null), [capture.id]);
   useEffect(() => setTagDraft(""), [capture.id]);
   const [observed, setObserved] = useState<{ id: string; value: VideoProbe | null } | null>(null);
   useEffect(() => {
@@ -54,14 +62,24 @@ export function MetadataInspector({ capture, onClose }: Props) {
   const json = JSON.stringify({ ...meta, colorSpace: null, declaredColorSpace: meta.colorSpace, library: entry, sizeBytes: capture.blob?.size ?? 0,
     ...(isVideo ? { resolution: measured ? `${measured.width}×${measured.height}` : null, fps: null, observedFile: measured, mime: capture.blob.type } : {}) }, null, 2);
 
-  const copy = () => void navigator.clipboard?.writeText(json);
-  const exportJson = () => {
-    const blob = new Blob([json], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `cineai-meta-${capture.id.slice(0, 8)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const runAction = async (kind: "copy" | "export") => {
+    if (actionOwner.current) return;
+    const owner = Symbol(), id = capture.id, snapshot = json;
+    actionOwner.current = owner; setBusy(kind); setFeedback(null);
+    try {
+      let text: string;
+      if (kind === "copy") { await copyCaptureMetadata(snapshot); text = "تم نسخ JSON إلى الحافظة."; }
+      else {
+        const delivery = await exportCaptureMetadataFile(snapshot, id);
+        text = delivery === "share-request" ? "انتهى طلب المشاركة. احفظ الملف في الوجهة التي تختارها." : "تم طلب تنزيل ملف JSON.";
+      }
+      if (alive.current && actionOwner.current === owner && captureId.current === id) setFeedback({ error: false, text });
+    } catch (error) {
+      if (alive.current && actionOwner.current === owner && captureId.current === id) setFeedback({ error: true,
+        text: kind === "copy" && error instanceof Error ? error.message : "لم يكتمل تصدير JSON. أعد المحاولة." });
+    } finally {
+      if (actionOwner.current === owner) { actionOwner.current = null; if (alive.current) setBusy(null); }
+    }
   };
 
   return (
@@ -76,10 +94,10 @@ export function MetadataInspector({ capture, onClose }: Props) {
             <button onClick={() => lib.toggleFavorite(capture.id)} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="مفضلة" aria-pressed={entry.favorite}>
               <Star className={`h-4 w-4 ${entry.favorite ? "fill-primary text-primary" : "text-white"}`} />
             </button>
-            <button onClick={copy} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="نسخ JSON">
+            <button type="button" disabled={!!busy} aria-busy={busy === "copy"} onClick={() => { void runAction("copy"); }} className="grid h-9 w-9 place-items-center rounded-full bg-white/10 disabled:opacity-40" aria-label="نسخ JSON">
               <Copy className="h-4 w-4 text-white" />
             </button>
-            <button onClick={exportJson} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="تصدير JSON">
+            <button type="button" disabled={!!busy} aria-busy={busy === "export"} onClick={() => { void runAction("export"); }} className="grid h-9 w-9 place-items-center rounded-full bg-white/10 disabled:opacity-40" aria-label="تصدير JSON">
               <Download className="h-4 w-4 text-white" />
             </button>
             <button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full bg-white/10" aria-label="إغلاق">
@@ -88,6 +106,8 @@ export function MetadataInspector({ capture, onClose }: Props) {
           </div>
         </div>
 
+        {busy && <p role="status" className="mb-3 text-xs text-white/70">{busy === "copy" ? "جارٍ نسخ JSON…" : "جارٍ تجهيز ملف JSON…"}</p>}
+        {feedback && <p role={feedback.error ? "alert" : "status"} className={`mb-3 rounded-xl p-3 text-xs ${feedback.error ? "bg-destructive/15 text-white" : "bg-primary/10 text-primary"}`}>{feedback.text}</p>}
         {lib.error && <p role="alert" className="mb-3 rounded-xl bg-destructive/15 p-3 text-xs text-white">{lib.error}</p>}
 
         <Row label="المعرف" value={capture.id.slice(0, 8)} />
