@@ -1,11 +1,10 @@
 // Wave C3 — Metadata inspector drawer.
-// Full EXIF-style readout of the capture sidecar + tags + JSON export.
+// Stored capture data and observed video information, plus organization/JSON actions.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { probeVideo, type VideoProbe } from "../../engine/video/probeVideo";
 import { X, Copy, Download, Star, Tag, Folder } from "lucide-react";
 import type { Capture } from "../../types";
-import { MetadataStore } from "../../engine/metadata/sidecar";
-import { emptyMetadata, type CaptureMetadata } from "../../engine/metadata/schema";
+import { buildInspectorDetails, formatRecordedShutter, readInspectorSidecar } from "../../engine/metadata/inspectorDetails";
 import { describeUnverifiedColorSpace } from "../../engine/color/outputPolicy";
 import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
 import { copyCaptureMetadata, exportCaptureMetadataFile } from "../../engine/gallery/metadataFile";
@@ -14,8 +13,8 @@ type Props = { capture: Capture; onClose: () => void };
 
 const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="flex items-start justify-between gap-3 border-b border-white/5 py-2 text-xs">
-    <span className="text-white/50">{label}</span>
-    <span className="text-left font-mono text-white/90">{value ?? "—"}</span>
+    <span className="shrink-0 text-white/50">{label}</span>
+    <span className="min-w-0 break-words text-left font-mono text-white/90 [overflow-wrap:anywhere]">{value ?? "غير متاح"}</span>
   </div>
 );
 
@@ -34,33 +33,21 @@ export function MetadataInspector({ capture, onClose }: Props) {
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => setFeedback(null), [capture.id]);
   useEffect(() => setTagDraft(""), [capture.id]);
-  const [observed, setObserved] = useState<{ id: string; value: VideoProbe | null } | null>(null);
+  const [observed, setObserved] = useState<{ id: string; blob: Blob; value: VideoProbe | null } | null>(null);
   useEffect(() => {
     if (capture.type !== "video") return;
     const ctrl = new AbortController();
     void probeVideo(capture.blob, ctrl.signal).then(value => {
-      if (!ctrl.signal.aborted) setObserved({ id: capture.id, value });
+      if (!ctrl.signal.aborted) setObserved({ id: capture.id, blob: capture.blob, value });
     });
     return () => ctrl.abort();
   }, [capture.id, capture.type, capture.blob]);
-  const measured = observed?.id === capture.id ? observed.value : null;
+  const probeSettled = observed?.id === capture.id && observed.blob === capture.blob;
+  const measured = probeSettled ? observed.value : null;
   const isVideo = capture.type === "video";
 
-  const meta: CaptureMetadata = useMemo(() => {
-    const stored = MetadataStore.get(capture.id);
-    if (stored) return stored;
-    return {
-      ...emptyMetadata(),
-      captureId: capture.id,
-      createdAt: capture.createdAt,
-      mode: capture.mode,
-      filterName: capture.filter,
-      resolution: capture.width && capture.height ? `${capture.width}×${capture.height}` : "—",
-    };
-  }, [capture]);
-
-  const json = JSON.stringify({ ...meta, colorSpace: null, declaredColorSpace: meta.colorSpace, library: entry, sizeBytes: capture.blob?.size ?? 0,
-    ...(isVideo ? { resolution: measured ? `${measured.width}×${measured.height}` : null, fps: null, observedFile: measured, mime: capture.blob.type } : {}) }, null, 2);
+  const meta = useMemo(() => buildInspectorDetails(capture, readInspectorSidecar(capture.id), measured), [capture, measured]);
+  const json = JSON.stringify({ ...meta, library: entry, sizeBytes: capture.blob?.size ?? 0 }, null, 2);
 
   const runAction = async (kind: "copy" | "export") => {
     if (actionOwner.current) return;
@@ -110,27 +97,30 @@ export function MetadataInspector({ capture, onClose }: Props) {
         {feedback && <p role={feedback.error ? "alert" : "status"} className={`mb-3 rounded-xl p-3 text-xs ${feedback.error ? "bg-destructive/15 text-white" : "bg-primary/10 text-primary"}`}>{feedback.text}</p>}
         {lib.error && <p role="alert" className="mb-3 rounded-xl bg-destructive/15 p-3 text-xs text-white">{lib.error}</p>}
 
+        <p className="mb-3 text-[11px] leading-relaxed text-white/60">{meta.metadataSource === "stored-sidecar" ? "قيم الكاميرا من البيانات المحفوظة مع اللقطة، وليست قراءة EXIF مستقلة من الملف." : "لا تتوفر بيانات كاميرا محفوظة لهذه اللقطة."} {isVideo ? "الدقة والنسبة من قراءة ملف الفيديو عند توفرها." : "الدقة والنسبة من مقاسات الصورة المسجلة في المعرض."}</p>
+
         <Row label="المعرف" value={capture.id.slice(0, 8)} />
-        <Row label="التاريخ" value={new Date(meta.createdAt).toLocaleString("ar")} />
+        <Row label="التاريخ" value={meta.createdAt !== null && Number.isFinite(new Date(meta.createdAt).getTime()) ? new Date(meta.createdAt).toLocaleString("ar") : "تاريخ غير معروف"} />
         <Row label="النوع" value={capture.type === "photo" ? "صورة" : "فيديو"} />
         <Row label="الوضع" value={meta.mode} />
-        <Row label="الدقة" value={isVideo ? measured ? `${measured.width}×${measured.height}` : observed?.id === capture.id ? "غير متاحة" : "جارٍ القراءة" : capture.width && capture.height ? `${capture.width}×${capture.height}` : "غير متاحة"} />
+        <Row label="الدقة" value={meta.resolution ?? (isVideo && !probeSettled ? "جارٍ القراءة" : "غير متاحة")} />
         <Row label="النسبة" value={meta.ratio} />
-        <Row label="FPS" value="غير مقاس من الملف" />
+        <Row label="FPS" value={isVideo ? "غير مقاس من الملف" : "لا ينطبق على الصورة"} />
+        {isVideo && meta.declaredFps !== null && <Row label="FPS المطلوب" value={`${meta.declaredFps} · إعداد محفوظ`} />}
         {isVideo && <>
           <Row label="صيغة الملف" value={capture.blob.type || "غير معروفة"} />
-          <Row label="مدة الفيديو" value={measured?.durationSeconds != null ? `${measured.durationSeconds.toFixed(2)} ث` : "غير متاحة"} />
-          <Row label="متوسط معدل البيانات الكلي" value={measured?.averageBitrate != null ? `${(measured.averageBitrate / 1e6).toFixed(2)} Mbps` : "غير متاح"} />
+          <Row label="مدة الفيديو" value={meta.observedFile?.durationSeconds != null ? `${meta.observedFile.durationSeconds.toFixed(2)} ث` : "غير متاحة"} />
+          <Row label="متوسط معدل البيانات الكلي" value={meta.observedFile?.averageBitrate != null ? `${(meta.observedFile.averageBitrate / 1e6).toFixed(2)} Mbps` : "غير متاح"} />
         </>}
-        <Row label="ISO" value={meta.iso ?? "تلقائي"} />
-        <Row label="الغالق" value={meta.shutter ? `1/${Math.round(1 / meta.shutter)}` : "تلقائي"} />
-        <Row label="توازن اللون" value={meta.wb ? `${meta.wb}K` : "تلقائي"} />
+        <Row label="ISO" value={meta.iso} />
+        <Row label="الغالق" value={formatRecordedShutter(meta.shutter)} />
+        <Row label="توازن اللون" value={meta.wb !== null ? `${meta.wb}K` : null} />
         <Row label="تعويض التعريض" value={meta.exposureComp} />
-        <Row label="التقريب" value={`${meta.zoom}×`} />
-        <Row label="الفلتر" value={`${meta.filterName} (${Math.round(meta.filterIntensity * 100)}%)`} />
-        <Row label="LUT" value={meta.lutName ? `${meta.lutName} · ${Math.round(meta.lutIntensity * 100)}%` : "—"} />
-        <Row label="فضاء اللون" value={describeUnverifiedColorSpace(meta.colorSpace)} />
-        <Row label="وحدات AI" value={meta.aiModules.length ? meta.aiModules.join("، ") : "—"} />
+        <Row label="التقريب" value={meta.zoom !== null ? `${meta.zoom}×` : null} />
+        <Row label="الفلتر" value={meta.filterName ? `${meta.filterName}${meta.filterIntensity !== null ? ` (${Math.round(meta.filterIntensity * 100)}%)` : ""}` : null} />
+        <Row label="LUT" value={meta.lutName ? `${meta.lutName}${meta.lutIntensity !== null ? ` · ${Math.round(meta.lutIntensity * 100)}%` : ""}` : null} />
+        <Row label="فضاء اللون" value={describeUnverifiedColorSpace(meta.declaredColorSpace)} />
+        <Row label="وحدات AI" value={meta.aiModules.length ? meta.aiModules.join("، ") : null} />
         <Row label="الحجم" value={`${(((capture.blob?.size ?? 0) / 1024 / 1024) || 0).toFixed(2)} MB`} />
         <Row label="إصدار المعالجة" value={meta.version} />
 
