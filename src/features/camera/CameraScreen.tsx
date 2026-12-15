@@ -80,7 +80,7 @@ const StudioPanel = lazy(() => import("./components/panels/StudioPanel").then((m
 const SettingsSheet = lazy(() => import("./components/sheets/SettingsSheet").then((m) => ({ default: m.SettingsSheet })));
 const PresetsSheet = lazy(() => import("./components/sheets/PresetsSheet").then((m) => ({ default: m.PresetsSheet })));
 const GalleryViewer = lazy(() => import("./components/gallery/GalleryViewer").then((m) => ({ default: m.GalleryViewer })));
-const GalleryGrid = lazy(() => import("./components/gallery/GalleryGrid").then((m) => ({ default: m.GalleryGrid })));
+const GalleryBrowser = lazy(() => import("./components/gallery/GalleryBrowser").then((m) => ({ default: m.GalleryBrowser })));
 const DiagnosticsPanel = lazy(() => import("./components/overlays/DiagnosticsPanel").then((m) => ({ default: m.DiagnosticsPanel })));
 
 /**
@@ -1160,10 +1160,11 @@ export function CameraScreen() {
         />
       )}
       {showGallery && (
-        <GalleryGrid
+        <GalleryBrowser
           captures={captures}
           onClose={() => setShowGallery(false)}
-          onOpen={(c) => { setShowGallery(false); setPreview(c); }}
+          onDelete={removeCapture}
+          onDownload={downloadCapture}
         />
       )}
 
