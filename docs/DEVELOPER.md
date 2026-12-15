@@ -484,3 +484,21 @@ upload/recipient delivery progress. Observer exceptions cannot affect writes or
 cleanup. Pending progress follows the original operation across navigation;
 terminal results remain scoped to its ID/Blob and are ignored after unmount.
 
+### Gallery storage details
+
+The grid's storage launcher opens a read-only summary of every loaded capture,
+with separate photo/video counts and original Blob byte lengths. The matching
+summary follows the current query across the full result set, including captures
+beyond the incremental grid render limit. These sums describe loaded media file
+lengths, not physical allocation, unique disk blocks or confirmed persistence.
+No media reads/decodes, deletion, organization writes or uploads are needed.
+
+StorageManager estimates are shown separately as origin-wide usage and quota.
+Missing, invalid and nonfinite readings remain unknown instead of becoming zero;
+zero or inconsistent quota does not produce a fabricated percentage. Unsupported
+APIs and failed reads keep the loaded-media summary available. Refresh is explicit
+and single-flight, hydrates after mount and ignores results from an unmounted grid
+session. It neither scans the capture repository again nor guarantees writable
+space. The dialog traps focus, handles Escape/native back and restores its opener
+without resetting filters, selection or the grid scroll position.
+
