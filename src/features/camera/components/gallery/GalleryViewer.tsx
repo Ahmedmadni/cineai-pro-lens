@@ -8,13 +8,14 @@ import { galleryNavigation } from "../../engine/gallery/galleryNavigation";
 import { MetadataInspector } from "./MetadataInspector";
 import { ExportCenter } from "./ExportCenter";
 import { PhotoPreview } from "./PhotoPreview";
+import { CaptureDeleteDialog, type DeleteCaptureHandler } from "./CaptureDeleteDialog";
 
 type Props = {
   captures: Capture[];
   current: Capture;
   onClose: () => void;
   onSelect: (c: Capture) => void;
-  onDelete: (id: string) => void;
+  onDelete: DeleteCaptureHandler;
   onDownload: (c: Capture) => void;
   onOpenGrid?: () => void;
 };
@@ -25,13 +26,18 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
   const lib = useGalleryLibrary();
   const [showMeta, setShowMeta] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Capture | null>(null);
+  const deletePending = useRef(false);
+  const restoreDeleteFocus = useRef(false);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const activeThumbnailRef = useRef<HTMLButtonElement>(null);
   const navigation = useMemo(() => galleryNavigation(captures, current.id), [captures, current.id]);
   const fav = lib.entry(current.id).favorite;
 
   useAndroidBackButton(() => {
-    if (showMeta) setShowMeta(false);
+    if (deleteTarget) { if (!deletePending.current) setDeleteTarget(null); }
+    else if (showMeta) setShowMeta(false);
     else if (showExport) setShowExport(false);
     else onClose();
     return true;
@@ -43,10 +49,15 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
     return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
   }, []);
   useEffect(() => {
-    setShowMeta(false); setShowExport(false);
+    setShowMeta(false); setShowExport(false); setDeleteTarget(null); deletePending.current = false;
     rootRef.current?.focus({ preventScroll: true });
     activeThumbnailRef.current?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [current.id]);
+  useEffect(() => {
+    if (!deleteTarget && restoreDeleteFocus.current) {
+      restoreDeleteFocus.current = false; deleteButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [deleteTarget]);
 
   const select = (capture: Capture | null | undefined) => {
     if (capture && capture.id !== current.id) onSelect(capture);
@@ -56,7 +67,7 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
     <div ref={rootRef} role="dialog" aria-modal="true" aria-label="عارض اللقطات" tabIndex={-1}
       className="fixed inset-0 z-50 flex min-w-0 flex-col overflow-hidden bg-camera-background text-camera-foreground outline-none" dir="rtl"
       onKeyDown={event => {
-        if (showMeta || showExport || event.defaultPrevented || event.nativeEvent.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+        if (deleteTarget || showMeta || showExport || event.defaultPrevented || event.nativeEvent.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
         const target = event.target;
         if (target instanceof Element && target.closest("input, textarea, select, video, [contenteditable]:not([contenteditable='false']), [role='slider'], [role='textbox'], [role='combobox']")) return;
         if (event.key === "Escape") { event.preventDefault(); onClose(); }
@@ -65,6 +76,7 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
         else if (event.key === "Home") { event.preventDefault(); if (navigation.index >= 0) select(captures[0]); }
         else if (event.key === "End") { event.preventDefault(); if (navigation.index >= 0) select(captures.at(-1)); }
       }}>
+      <div className="contents" inert={!!deleteTarget} aria-hidden={!!deleteTarget}>
       <div className="flex shrink-0 items-center gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
         <Button type="button" variant="camera" size="icon" onClick={onClose} className={controlClass} aria-label="إغلاق"><X /></Button>
         {onOpenGrid && <Button type="button" variant="camera" size="icon" onClick={onOpenGrid} className={controlClass} aria-label="عرض الشبكة"><Grid3X3 /></Button>}
@@ -78,11 +90,11 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
         <Button type="button" variant="camera" size="icon" onClick={() => setShowMeta(true)} className={controlClass} aria-label="التفاصيل"><Info /></Button>
         <Button type="button" variant="camera" size="icon" onClick={() => setShowExport(true)} className={controlClass} aria-label="تصدير"><Upload /></Button>
         <Button type="button" variant="camera" size="icon" onClick={() => onDownload(current)} className={controlClass} aria-label="تنزيل"><Download /></Button>
-        <Button type="button" variant="camera" size="icon" onClick={() => onDelete(current.id)} className={`${controlClass} bg-destructive/80 text-destructive-foreground hover:bg-destructive`} aria-label="حذف"><Trash2 /></Button>
+        <Button ref={deleteButtonRef} type="button" variant="camera" size="icon" onClick={() => { restoreDeleteFocus.current = true; deletePending.current = false; setDeleteTarget({ ...current }); }} className={`${controlClass} bg-destructive/80 text-destructive-foreground hover:bg-destructive`} aria-label="حذف"><Trash2 /></Button>
       </div>
       {lib.error && <p role="alert" className="mx-3 rounded-xl bg-destructive/15 p-3 text-xs">{lib.error}</p>}
       <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden p-2">
-        {current.type === "photo" ? <PhotoPreview key={`${current.id}:${current.url}`} src={current.url} interactive={!showMeta && !showExport} />
+        {current.type === "photo" ? <PhotoPreview key={`${current.id}:${current.url}`} src={current.url} interactive={!showMeta && !showExport && !deleteTarget} />
           : <video key={current.id} src={current.url} controls autoPlay playsInline className="max-h-full max-w-full" />}
       </div>
       <div aria-label="التنقل بين اللقطات" className="flex shrink-0 items-center justify-center gap-1 px-3 py-1">
@@ -101,6 +113,8 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
       </div>
       {showMeta && <MetadataInspector capture={current} onClose={() => setShowMeta(false)} />}
       {showExport && <ExportCenter capture={current} onClose={() => setShowExport(false)} />}
+      </div>
+      {deleteTarget && <CaptureDeleteDialog key={deleteTarget.id} capture={deleteTarget} onDelete={onDelete} onCancel={() => setDeleteTarget(null)} onDeleted={() => setDeleteTarget(null)} onPendingChange={pending => { deletePending.current = pending; }} />}
     </div>
   );
 }

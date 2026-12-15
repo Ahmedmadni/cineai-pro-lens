@@ -444,7 +444,9 @@ export function CameraScreen() {
     );
 
   const removeCapture = async (id: string) => {
-    if (await deleteLocalCapture(id)) setPreview(current => current?.id === id ? null : current);
+    const deleted = await deleteLocalCapture(id);
+    if (deleted) setPreview(current => current?.id === id ? null : current);
+    return deleted;
   };
   // On Android this writes into the device gallery via MediaStore;
   // in the browser it falls back to a normal download.
