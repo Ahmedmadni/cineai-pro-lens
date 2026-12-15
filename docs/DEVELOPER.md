@@ -374,3 +374,20 @@ collection determines whether the viewer remains available after success, while
 GalleryBrowser retains its grid session. Exported device copies and organization
 metadata are outside this delete path. No bulk deletion or recovery bin is added.
 
+### Video review playback
+
+VideoPreview keeps native play/pause/seek controls and adds five-second jumps,
+0.25/0.5/1/1.5/2× preview rates and looping. Clock/duration come from the media
+element, with unknown duration shown explicitly and bounded jumps/loop disabled
+until a finite positive duration is available. Native rate changes are reflected
+in the selector, including an engine-provided rate outside the preset list.
+Control assignment errors show retry feedback. No frame-accurate stepping or
+recorded-FPS inference is claimed.
+
+Details, export and delete panels disable custom/native controls and pause the
+clip. Hidden documents and unmount also pause; returning does not force resume.
+Initial autoplay remains subject to the browser's policy. Capture ID/URL changes
+remount the player and reset per-clip choices. These controls affect playback only,
+with no transcode, metadata write or change to export settings. Browser WebM tests
+remain separate from physical Android/WebView codec and lifecycle validation.
+
