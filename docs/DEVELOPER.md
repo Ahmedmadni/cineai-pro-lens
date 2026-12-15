@@ -409,3 +409,25 @@ UI feedback describes a download/share request, not guaranteed durable storage.
 Recipients need the cache file after the sheet closes, so OS eviction owns cleanup.
 No media or organization record is modified by either action.
 
+### Details data accuracy
+
+The inspector uses a read-only projection instead of emptyMetadata defaults.
+Absent/malformed camera fields remain unknown; they are not presented as auto
+ISO/WB, 1× zoom, 100% filter intensity, a processing version or 30 FPS. Saved
+camera values are identified as stored information rather than independent EXIF
+measurements. Foreign IDs, inherited identities and corrupt storage are ignored;
+valid individual fields are normalized without rewriting stored records.
+
+Photo dimensions come from the capture record and are labeled accordingly; ratios
+reduce those dimensions rather than using the default 9:16 preference. Video
+dimensions/duration/bitrate use the observed file only. Probe results are scoped to
+capture ID and Blob identity so a replacement cannot reuse stale measurements.
+Long shutter times display seconds, avoiding 1/0. Unknown dates render explicitly.
+
+JSON retains existing field names but uses null for unverified/unknown values.
+metadataSource/dimensionsSource identify provenance; declaredFps and
+declaredColorSpace retain valid saved preferences separately while fps/colorSpace
+remain unverified. This changes fabricated photo fallback values to unknowns;
+external JSON consumers should accept nulls. No camera capture, EXIF extraction,
+media mutation, sidecar persistence or export encoding is added.
+
