@@ -2,7 +2,7 @@
 // Timeline groups (اليوم / أمس / تاريخ), search, filters, favorites,
 // storage indicator and lightweight windowing for large libraries.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, Search, Star, Video, Image as ImageIcon, HardDrive, CheckSquare, Square, ArchiveRestore, FolderCog } from "lucide-react";
+import { X, Search, Star, Video, Image as ImageIcon, HardDrive, CheckSquare, Square, ArchiveRestore, FolderCog, Tags } from "lucide-react";
 import type { Capture } from "../../types";
 import { useGalleryLibrary, useStorageEstimate } from "../../engine/gallery/useGalleryLibrary";
 import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter } from "../../engine/gallery/galleryQuery";
@@ -12,6 +12,7 @@ import { ExportCenter } from "./ExportCenter";
 import { ExportTasks, ExportTasksLauncher } from "./ExportTasks";
 import { GalleryBackup } from "./GalleryBackup";
 import { AlbumManager } from "./AlbumManager";
+import { TagManager } from "./TagManager";
 
 type Filter = GalleryFilter;
 
@@ -42,16 +43,18 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const [showExportTasks, setShowExportTasks] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
   const [showAlbums, setShowAlbums] = useState(false);
+  const [showTags, setShowTags] = useState(false);
+  const [tag, setTag] = useState<string | undefined>(undefined);
 
   const albums = useMemo(() => galleryAlbums(captures, lib.entries), [captures, lib.entries]);
-  const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album }),
-    [captures, lib.entries, filter, query, album]);
+  const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album, tag }),
+    [captures, lib.entries, filter, query, album, tag]);
   // An action always targets current matches, even before effect cleanup runs.
   const selectedIds = useMemo(() => filtered.filter(capture => selected.has(capture.id)).map(capture => capture.id), [filtered, selected]);
   useEffect(() => {
     setSelected(new Set());
     setNotice(null);
-  }, [filter, query, album]);
+  }, [filter, query, album, tag]);
   useEffect(() => {
     const available = new Set(filtered.map(capture => capture.id));
     setSelected(current => {
@@ -70,7 +73,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   useEffect(() => {
     setLimit(60);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [filter, query, album]);
+  }, [filter, query, album, tag]);
   const visible = filtered.slice(0, limit);
 
   const groups = useMemo(() => {
@@ -141,6 +144,8 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
             {label}
           </button>
         ))}
+        <button type="button" onClick={() => setShowTags(true)} aria-label="إدارة الوسوم" className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-white/70"><Tags className="h-3.5 w-3.5" /> الوسوم</button>
+        {tag && <button type="button" aria-label="مسح فلتر الوسم" onClick={() => setTag(undefined)} className="flex shrink-0 items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs text-primary-foreground"><span className="max-w-32 truncate">{tag}</span><X className="h-3 w-3" /></button>}
         <span className="mr-auto shrink-0 text-[10px] text-white/40">{filtered.length} عنصر</span>
       </div>
 
@@ -229,6 +234,10 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
       {showAlbums && <AlbumManager captures={captures} initialAlbum={typeof album === "string" ? album : undefined} onClose={() => setShowAlbums(false)} onChanged={(source, target) => {
         if (album === source) setAlbum(target);
         setSelected(new Set());
+      }} />}
+      {showTags && <TagManager captures={captures} initialTag={tag} onClose={() => setShowTags(false)} onView={value => { setTag(value); setShowTags(false); }} onChanged={(source, target) => {
+        if (tag === source) setTag(target ?? undefined);
+        setSelected(new Set()); setNotice(null);
       }} />}
       {storage && (
         <div className="flex items-center gap-2 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[10px] text-white/50">

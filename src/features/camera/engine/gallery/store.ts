@@ -7,6 +7,8 @@ export type GalleryRestoreMode = "merge" | "replace";
 export type GalleryRestoreSummary = { matched: number; skipped: number; changed: number };
 export type AlbumChangeMode = "rename" | "merge" | "unfile";
 export type AlbumChangeSummary = { affected: number; target: string | null; existingInTarget: number };
+export type TagChangeMode = "rename" | "merge" | "remove";
+export type TagChangeSummary = { affected: number; target: string | null; existingInTarget: number; overlap: number };
 export const MAX_GALLERY_BACKUP_ENTRIES = 10_000;
 type Listener = (entries: GalleryEntries) => void;
 const listeners = new Set<Listener>();
@@ -117,9 +119,38 @@ function albumChangePlan(source: string, target: string | null, mode: AlbumChang
   return { entries, summary: { affected: ids.length, target: to, existingInTarget } };
 }
 
+function tagChangePlan(source: string, target: string | null, mode: TagChangeMode) {
+  if (!["rename", "merge", "remove"].includes(mode)) throw new Error("عملية الوسم غير صالحة");
+  if (typeof source !== "string" || !source.trim()) throw new Error("اختر الوسم المصدر");
+  const from = source.trim();
+  if (mode === "remove" ? target !== null : typeof target !== "string" || !target.trim()) throw new Error("اختر اسم وجهة صالحًا");
+  const to = mode === "remove" ? null : target!.trim();
+  const entries = read(true);
+  const ids = Object.keys(entries).filter(id => entries[id].tags.includes(from));
+  if (!ids.length) throw new Error("الوسم المصدر لم يعد موجودًا. راجع الوسوم الحالية.");
+  const existingInTarget = to ? Object.values(entries).filter(entry => entry.tags.includes(to)).length : 0;
+  const overlap = to ? ids.filter(id => entries[id].tags.includes(to)).length : 0;
+  if (to === from) return { entries, summary: { affected: 0, target: to, existingInTarget, overlap } };
+  if (mode === "rename" && existingInTarget) throw new Error("يوجد وسم بهذا الاسم. اختر عملية دمج الوسوم.");
+  if (mode === "merge" && !existingInTarget) throw new Error("وسم الوجهة لم يعد موجودًا. اختر وسمًا حاليًا.");
+  for (const id of ids) {
+    const tags = to === null ? entries[id].tags.filter(tag => tag !== from) : [...new Set(entries[id].tags.map(tag => tag === from ? to : tag))];
+    entries[id] = { ...entries[id], tags };
+  }
+  return { entries, summary: { affected: ids.length, target: to, existingInTarget, overlap } };
+}
+
 export const GalleryStore = {
   all: () => read(),
   snapshot: () => read(true),
+  previewTagChange(source: string, target: string | null, mode: TagChangeMode): TagChangeSummary {
+    return tagChangePlan(source, target, mode).summary;
+  },
+  changeTag(source: string, target: string | null, mode: TagChangeMode): TagChangeSummary {
+    const plan = tagChangePlan(source, target, mode);
+    if (plan.summary.affected) write(plan.entries);
+    return plan.summary;
+  },
   previewAlbumChange(source: string, target: string | null, mode: AlbumChangeMode): AlbumChangeSummary {
     return albumChangePlan(source, target, mode).summary;
   },

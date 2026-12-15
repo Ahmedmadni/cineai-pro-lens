@@ -2,7 +2,7 @@ import type { Capture } from "../../types";
 import { emptyEntry, type GalleryEntries } from "./store";
 
 export type GalleryFilter = "all" | "photo" | "video" | "favorite";
-export type GalleryQuery = { filter: GalleryFilter; query: string; album?: string | null };
+export type GalleryQuery = { filter: GalleryFilter; query: string; album?: string | null; tag?: string };
 const entryFor = (entries: GalleryEntries, id: string) => Object.hasOwn(entries, id) ? entries[id] : emptyEntry();
 
 export function filterGallery(captures: Capture[], entries: GalleryEntries, options: GalleryQuery): Capture[] {
@@ -12,6 +12,7 @@ export function filterGallery(captures: Capture[], entries: GalleryEntries, opti
     if (options.filter === "favorite" && !entry.favorite) return false;
     if ((options.filter === "photo" || options.filter === "video") && capture.type !== options.filter) return false;
     if (options.album !== undefined && entry.album !== options.album) return false;
+    if (options.tag !== undefined && !entry.tags.includes(options.tag)) return false;
     return !query || [capture.filter, capture.mode, entry.album ?? "", ...entry.tags]
       .some(text => text.toLocaleLowerCase().includes(query));
   }).sort((a, b) => b.createdAt - a.createdAt);
