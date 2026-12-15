@@ -469,3 +469,18 @@ stays scoped to capture ID/Blob. Sharing pauses the video/disables photo gesture
 until completion. There is no claim that a recipient received or retained a file.
 Physical native recipients/FileProvider lifecycle remain separate device checks.
 
+### Cancellable share preparation
+
+Native original sharing reports prepared bytes only after each cache write has
+resolved. The viewer displays a bounded progress bar with an explicit cancel
+action during preparation, including capability checks. Cancelling waits for an
+outstanding native write and best-effort partial-file cleanup before releasing the shared
+save/share guard. It cannot interrupt an already submitted filesystem call.
+
+Progress transitions to handoff immediately before invoking Share; the cancel
+control disappears then. Web sharing has no staged preparation or cancel control
+and retains synchronous invocation under the click's activation. Progress is not
+upload/recipient delivery progress. Observer exceptions cannot affect writes or
+cleanup. Pending progress follows the original operation across navigation;
+terminal results remain scoped to its ID/Blob and are ignored after unmount.
+
