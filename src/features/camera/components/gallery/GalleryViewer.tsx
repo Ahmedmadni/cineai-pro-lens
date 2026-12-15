@@ -1,7 +1,9 @@
-import { useState } from "react";
-import { X, Download, Trash2, Video, Grid3X3, Info, Upload, Star } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { X, Download, Trash2, Video, Grid3X3, Info, Upload, Star, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import type { Capture } from "../../types";
 import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
+import { galleryNavigation } from "../../engine/gallery/galleryNavigation";
 import { MetadataInspector } from "./MetadataInspector";
 import { ExportCenter } from "./ExportCenter";
 
@@ -15,79 +17,81 @@ type Props = {
   onOpenGrid?: () => void;
 };
 
+const controlClass = "h-10 w-10 shrink-0 rounded-full bg-camera-control p-0 [&_svg]:size-5";
+
 export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, onDownload, onOpenGrid }: Props) {
   const lib = useGalleryLibrary();
   const [showMeta, setShowMeta] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const activeThumbnailRef = useRef<HTMLButtonElement>(null);
+  const navigation = useMemo(() => galleryNavigation(captures, current.id), [captures, current.id]);
   const fav = lib.entry(current.id).favorite;
 
-  return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black" dir="rtl">
-      <div className="flex items-center justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))]">
-        <div className="flex gap-2">
-          <button onClick={onClose} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="إغلاق">
-            <X className="h-5 w-5" />
-          </button>
-          {onOpenGrid && (
-            <button onClick={onOpenGrid} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="عرض الشبكة">
-              <Grid3X3 className="h-5 w-5" />
-            </button>
-          )}
-        </div>
-        <div className="text-center">
-          <p className="text-xs font-bold text-white/80">{current.filter}</p>
-          <p className="text-[10px] text-white/40">{current.mode} · {new Date(current.createdAt).toLocaleTimeString()}</p>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={() => lib.toggleFavorite(current.id)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="مفضلة" aria-pressed={fav}>
-            <Star className={`h-5 w-5 ${fav ? "fill-primary text-primary" : ""}`} />
-          </button>
-          <button onClick={() => setShowMeta(true)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="التفاصيل">
-            <Info className="h-5 w-5" />
-          </button>
-          <button onClick={() => setShowExport(true)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="تصدير">
-            <Upload className="h-5 w-5" />
-          </button>
-          <button onClick={() => onDownload(current)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10" aria-label="تنزيل">
-            <Download className="h-5 w-5" />
-          </button>
-          <button onClick={() => onDelete(current.id)} className="grid h-10 w-10 place-items-center rounded-full bg-destructive/80" aria-label="حذف">
-            <Trash2 className="h-5 w-5" />
-          </button>
-        </div>
-      </div>
-      {lib.error && <p role="alert" className="mx-4 rounded-xl bg-destructive/15 p-3 text-xs text-white">{lib.error}</p>}
-      <div className="flex min-h-0 flex-1 items-center justify-center p-4">
-        {current.type === "photo" ? (
-          <img src={current.url} alt="" className="max-h-full max-w-full object-contain" />
-        ) : (
-          <video src={current.url} controls autoPlay className="max-h-full max-w-full" />
-        )}
-      </div>
-      <div className="flex gap-2 overflow-x-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
-        {captures.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => onSelect(c)}
-            className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition ${
-              c.id === current.id ? "border-primary" : "border-transparent"
-            }`}
-          >
-            {c.type === "photo" ? (
-              <img src={c.url} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <>
-                <video src={c.url} muted className="h-full w-full object-cover" />
-                <Video className="absolute right-1 top-1 h-3 w-3" />
-              </>
-            )}
-          </button>
-        ))}
-      </div>
+  useEffect(() => {
+    const previous = document.activeElement;
+    rootRef.current?.focus();
+    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
+  }, []);
+  useEffect(() => {
+    setShowMeta(false); setShowExport(false);
+    rootRef.current?.focus({ preventScroll: true });
+    activeThumbnailRef.current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [current.id]);
 
+  const select = (capture: Capture | null | undefined) => {
+    if (capture && capture.id !== current.id) onSelect(capture);
+  };
+
+  return (
+    <div ref={rootRef} role="dialog" aria-modal="true" aria-label="عارض اللقطات" tabIndex={-1}
+      className="fixed inset-0 z-50 flex min-w-0 flex-col overflow-hidden bg-camera-background text-camera-foreground outline-none" dir="rtl"
+      onKeyDown={event => {
+        if (showMeta || showExport || event.defaultPrevented || event.nativeEvent.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+        const target = event.target;
+        if (target instanceof Element && target.closest("input, textarea, select, video, [contenteditable]:not([contenteditable='false']), [role='slider'], [role='textbox'], [role='combobox']")) return;
+        if (event.key === "Escape") { event.preventDefault(); onClose(); }
+        else if (event.key === "ArrowLeft") { event.preventDefault(); select(navigation.next); }
+        else if (event.key === "ArrowRight") { event.preventDefault(); select(navigation.previous); }
+        else if (event.key === "Home") { event.preventDefault(); if (navigation.index >= 0) select(captures[0]); }
+        else if (event.key === "End") { event.preventDefault(); if (navigation.index >= 0) select(captures.at(-1)); }
+      }}>
+      <div className="flex shrink-0 items-center gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
+        <Button type="button" variant="camera" size="icon" onClick={onClose} className={controlClass} aria-label="إغلاق"><X /></Button>
+        {onOpenGrid && <Button type="button" variant="camera" size="icon" onClick={onOpenGrid} className={controlClass} aria-label="عرض الشبكة"><Grid3X3 /></Button>}
+        <div className="min-w-0 flex-1 text-center">
+          <p className="truncate text-xs font-bold">{current.filter}</p>
+          <p className="truncate text-[10px] text-camera-foreground/60">{current.mode} · {new Date(current.createdAt).toLocaleString("ar")}</p>
+        </div>
+      </div>
+      <div role="toolbar" aria-label="إجراءات اللقطة" className="flex shrink-0 justify-center gap-2 px-3 pb-2">
+        <Button type="button" variant="camera" size="icon" onClick={() => lib.toggleFavorite(current.id)} className={controlClass} aria-label="مفضلة" aria-pressed={fav}><Star className={fav ? "fill-primary text-primary" : ""} /></Button>
+        <Button type="button" variant="camera" size="icon" onClick={() => setShowMeta(true)} className={controlClass} aria-label="التفاصيل"><Info /></Button>
+        <Button type="button" variant="camera" size="icon" onClick={() => setShowExport(true)} className={controlClass} aria-label="تصدير"><Upload /></Button>
+        <Button type="button" variant="camera" size="icon" onClick={() => onDownload(current)} className={controlClass} aria-label="تنزيل"><Download /></Button>
+        <Button type="button" variant="camera" size="icon" onClick={() => onDelete(current.id)} className={`${controlClass} bg-destructive/80 text-destructive-foreground hover:bg-destructive`} aria-label="حذف"><Trash2 /></Button>
+      </div>
+      {lib.error && <p role="alert" className="mx-3 rounded-xl bg-destructive/15 p-3 text-xs">{lib.error}</p>}
+      <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden p-2">
+        {current.type === "photo" ? <img key={current.id} src={current.url} alt="اللقطة الحالية" className="max-h-full max-w-full object-contain" />
+          : <video key={current.id} src={current.url} controls autoPlay playsInline className="max-h-full max-w-full" />}
+      </div>
+      <div aria-label="التنقل بين اللقطات" className="flex shrink-0 items-center justify-center gap-1 px-3 py-1">
+        <Button type="button" variant="camera" size="icon" className={controlClass} disabled={!navigation.previous} onClick={() => select(captures[0])} aria-label="أول لقطة"><ChevronsRight /></Button>
+        <Button type="button" variant="camera" size="icon" className={controlClass} disabled={!navigation.previous} onClick={() => select(navigation.previous)} aria-label="اللقطة السابقة"><ChevronRight /></Button>
+        <p role="status" aria-live="polite" className="min-w-0 flex-1 text-center text-xs tabular-nums sm:flex-none sm:px-4">{navigation.index >= 0 ? `لقطة ${navigation.index + 1} من ${navigation.total}` : "اللقطة غير متاحة في القائمة"}</p>
+        <Button type="button" variant="camera" size="icon" className={controlClass} disabled={!navigation.next} onClick={() => select(navigation.next)} aria-label="اللقطة التالية"><ChevronLeft /></Button>
+        <Button type="button" variant="camera" size="icon" className={controlClass} disabled={!navigation.next} onClick={() => select(captures.at(-1))} aria-label="آخر لقطة"><ChevronsLeft /></Button>
+      </div>
+      <div aria-label="مصغرات قريبة من اللقطة الحالية" className="flex shrink-0 gap-2 overflow-x-auto px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
+        {navigation.thumbnails.map((capture, offset) => <button type="button" key={capture.id} ref={capture.id === current.id ? activeThumbnailRef : undefined}
+          onClick={() => select(capture)} aria-label={`فتح اللقطة ${navigation.start + offset + 1}`} aria-current={capture.id === current.id ? "true" : undefined}
+          className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition [@media(max-height:500px)]:h-10 [@media(max-height:500px)]:w-10 ${capture.id === current.id ? "border-primary" : "border-transparent"}`}>
+          {capture.type === "photo" ? <img src={capture.url} alt="" loading="lazy" className="h-full w-full object-cover" /> : <><video src={capture.url} muted playsInline preload="none" className="h-full w-full object-cover" /><Video className="absolute right-1 top-1 h-3 w-3" /></>}
+        </button>)}
+      </div>
       {showMeta && <MetadataInspector capture={current} onClose={() => setShowMeta(false)} />}
       {showExport && <ExportCenter capture={current} onClose={() => setShowExport(false)} />}
     </div>
   );
 }
-
