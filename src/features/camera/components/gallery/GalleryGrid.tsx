@@ -13,6 +13,7 @@ import { ExportTasks, ExportTasksLauncher } from "./ExportTasks";
 import { GalleryBackup } from "./GalleryBackup";
 import { AlbumManager } from "./AlbumManager";
 import { TagManager } from "./TagManager";
+import { SelectedTagEditor } from "./SelectedTagEditor";
 
 type Filter = GalleryFilter;
 
@@ -44,6 +45,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const [showBackup, setShowBackup] = useState(false);
   const [showAlbums, setShowAlbums] = useState(false);
   const [showTags, setShowTags] = useState(false);
+  const [showSelectedTags, setShowSelectedTags] = useState(false);
   const [tag, setTag] = useState<string | undefined>(undefined);
 
   const albums = useMemo(() => galleryAlbums(captures, lib.entries), [captures, lib.entries]);
@@ -172,6 +174,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
       </div>
 
       {selecting && <GalleryBulkActions count={selectedIds.length} matchingCount={filtered.length} albums={lib.albums}
+        onTags={() => setShowSelectedTags(true)}
         onExport={() => { if (selectedIds.length) setExportTargets(filtered.filter(capture => selected.has(capture.id))); }}
         onSelectAll={() => setSelected(new Set(filtered.map(capture => capture.id)))} onClear={() => setSelected(new Set())} onUpdate={updateSelected} />}
       {lib.error && <p role="alert" className="mx-3 my-2 rounded-xl bg-destructive/15 p-3 text-xs text-white">{lib.error}</p>}
@@ -229,6 +232,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
       </div>
 
       {exportTargets && <ExportCenter captures={exportTargets} onClose={() => setExportTargets(null)} />}
+      {showSelectedTags && <SelectedTagEditor ids={selectedIds} onClose={() => setShowSelectedTags(false)} onApplied={summary => setNotice(`تم تعديل وسوم ${summary.affected} لقطة`)} />}
       {showExportTasks && <ExportTasks onClose={() => setShowExportTasks(false)} />}
       {showBackup && <GalleryBackup captures={captures} onClose={() => setShowBackup(false)} />}
       {showAlbums && <AlbumManager captures={captures} initialAlbum={typeof album === "string" ? album : undefined} onClose={() => setShowAlbums(false)} onChanged={(source, target) => {

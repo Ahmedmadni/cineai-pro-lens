@@ -266,3 +266,20 @@ The filter follows rename/merge and clears when its tag is removed. Operations
 change saved metadata only; future automatic plugin tagging rules are unchanged.
 Cross-window metadata writes retain the existing non-transactional limitation.
 
+### Tags on selected captures
+
+Selection actions open a tag editor to add or remove one exact tag on the current
+selection. The preview separates changed and unchanged captures; repeated adds
+and absent-tag removals perform no write. Existing per-capture tags are preserved,
+as are albums/favorites. The text is a single trimmed tag, including punctuation;
+removal is case-sensitive and never matches substrings. Suggestions use saved tags.
+
+The grid intersects selection with current matches before passing IDs to the
+editor, including selected results beyond the render window. Changing filters
+clears selection; removing an active tag prunes captures that cease to match.
+Unavailable and unselected records are not targeted. Each commit re-reads current
+metadata, validates the full batch, deduplicates IDs and writes/notifies once only
+if something changed. Missing metadata is created only for an actual addition.
+Storage errors retain the draft and saved data. The preview is not a transaction;
+late metadata edits are recomputed and the existing cross-window limitation applies.
+

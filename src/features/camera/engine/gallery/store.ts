@@ -9,6 +9,8 @@ export type AlbumChangeMode = "rename" | "merge" | "unfile";
 export type AlbumChangeSummary = { affected: number; target: string | null; existingInTarget: number };
 export type TagChangeMode = "rename" | "merge" | "remove";
 export type TagChangeSummary = { affected: number; target: string | null; existingInTarget: number; overlap: number };
+export type SelectedTagMode = "add" | "remove";
+export type SelectedTagSummary = { selected: number; affected: number; unchanged: number };
 export const MAX_GALLERY_BACKUP_ENTRIES = 10_000;
 type Listener = (entries: GalleryEntries) => void;
 const listeners = new Set<Listener>();
@@ -140,9 +142,35 @@ function tagChangePlan(source: string, target: string | null, mode: TagChangeMod
   return { entries, summary: { affected: ids.length, target: to, existingInTarget, overlap } };
 }
 
+function selectedTagPlan(ids: readonly string[], tag: string, mode: SelectedTagMode) {
+  if (mode !== "add" && mode !== "remove") throw new Error("عملية الوسم غير صالحة");
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id)) throw new Error("معرف اللقطة غير صالح");
+  if (typeof tag !== "string" || !tag.trim()) throw new Error("اكتب وسمًا صالحًا");
+  const value = tag.trim();
+  const unique = [...new Set(ids)];
+  const entries = read(true);
+  let affected = 0;
+  for (const id of unique) {
+    const current = entries[id] ?? emptyEntry();
+    const hasTag = current.tags.includes(value);
+    if (mode === "add" ? hasTag : !hasTag) continue;
+    entries[id] = { ...current, tags: mode === "add" ? [...current.tags, value] : current.tags.filter(item => item !== value) };
+    affected++;
+  }
+  return { entries, summary: { selected: unique.length, affected, unchanged: unique.length - affected } };
+}
+
 export const GalleryStore = {
   all: () => read(),
   snapshot: () => read(true),
+  previewSelectedTagChange(ids: readonly string[], tag: string, mode: SelectedTagMode): SelectedTagSummary {
+    return selectedTagPlan(ids, tag, mode).summary;
+  },
+  changeSelectedTag(ids: readonly string[], tag: string, mode: SelectedTagMode): SelectedTagSummary {
+    const plan = selectedTagPlan(ids, tag, mode);
+    if (plan.summary.affected) write(plan.entries);
+    return plan.summary;
+  },
   previewTagChange(source: string, target: string | null, mode: TagChangeMode): TagChangeSummary {
     return tagChangePlan(source, target, mode).summary;
   },
