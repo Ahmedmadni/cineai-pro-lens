@@ -338,3 +338,21 @@ The details drawer keeps an album edit bound to its capture ID until successful
 save. Storage hydration or external album updates cannot overwrite a dirty draft;
 failed saves retain it, and an untouched field follows current saved metadata.
 
+### Photo inspection zoom
+
+PhotoPreview adds fit-relative 1–4× inspection without modifying media or metadata.
+The fitted base preserves aspect ratio and does not upscale small originals; zoom
+values are relative to this fitted display, not a claim of native-pixel 1:1 output.
+Buttons, double-click and plus/minus/zero keys control zoom. While its stage is
+focused and zoomed, arrow keys pan instead of changing captures. Outside the stage
+the viewer keeps its normal navigation shortcuts. Pointer capture supports one-
+pointer dragging and two-pointer pinch with a moving midpoint. Each axis clamps
+to image bounds; letterboxed axes remain centered. Cancel/lost capture rebase the
+remaining gesture; extra pointers are ignored. Viewport changes reset to fit.
+
+The preview keys on capture ID plus URL, so navigation/replacement clears transforms.
+Open details/export panels disable stage interaction. Load errors disable zoom.
+No new decoding canvas, image re-encoding, storage writes or dependency is added;
+the existing image element supplies natural dimensions. Browser gesture checks
+do not replace physical multi-touch/device validation.
+
