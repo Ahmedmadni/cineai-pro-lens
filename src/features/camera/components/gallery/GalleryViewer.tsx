@@ -7,6 +7,7 @@ import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
 import { galleryNavigation } from "../../engine/gallery/galleryNavigation";
 import { MetadataInspector } from "./MetadataInspector";
 import { ExportCenter } from "./ExportCenter";
+import { PhotoPreview } from "./PhotoPreview";
 
 type Props = {
   captures: Capture[];
@@ -81,7 +82,7 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
       </div>
       {lib.error && <p role="alert" className="mx-3 rounded-xl bg-destructive/15 p-3 text-xs">{lib.error}</p>}
       <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden p-2">
-        {current.type === "photo" ? <img key={current.id} src={current.url} alt="اللقطة الحالية" className="max-h-full max-w-full object-contain" />
+        {current.type === "photo" ? <PhotoPreview key={`${current.id}:${current.url}`} src={current.url} interactive={!showMeta && !showExport} />
           : <video key={current.id} src={current.url} controls autoPlay playsInline className="max-h-full max-w-full" />}
       </div>
       <div aria-label="التنقل بين اللقطات" className="flex shrink-0 items-center justify-center gap-1 px-3 py-1">
