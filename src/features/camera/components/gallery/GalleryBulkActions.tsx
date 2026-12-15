@@ -9,9 +9,10 @@ type Props = {
   onClear: () => void;
   onUpdate: (patch: Partial<GalleryEntry>) => boolean;
   onExport: () => void;
+  onTags: () => void;
 };
 
-export function GalleryBulkActions({ count, matchingCount, albums, onSelectAll, onClear, onUpdate, onExport }: Props) {
+export function GalleryBulkActions({ count, matchingCount, albums, onSelectAll, onClear, onUpdate, onExport, onTags }: Props) {
   const [album, setAlbum] = useState("");
   const inputId = useId();
   return (
@@ -24,6 +25,8 @@ export function GalleryBulkActions({ count, matchingCount, albums, onSelectAll, 
           className="rounded-lg bg-white/10 px-3 py-2 text-white disabled:opacity-40">مسح التحديد</button>
       </div>
       <div className="flex flex-wrap gap-2 text-xs">
+        <button type="button" disabled={!count} onClick={onTags}
+          className="rounded-lg bg-white/10 px-3 py-2 text-white disabled:opacity-40">وسوم المحدد</button>
         <button type="button" disabled={!count} onClick={onExport}
           className="rounded-lg bg-primary px-3 py-2 font-bold text-primary-foreground disabled:opacity-40">تصدير المحدد</button>
         <button type="button" disabled={!count} onClick={() => onUpdate({ favorite: true })}
