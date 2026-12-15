@@ -14,11 +14,10 @@ import type {
 
 function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  try {
+    const a = document.createElement("a");
+    a.href = url; a.download = fileName; a.click();
+  } finally { setTimeout(() => URL.revokeObjectURL(url), 4000); }
 }
 
 /* ---------------------------------------------------------------- haptics */
@@ -295,3 +294,4 @@ export async function minimizeApp(): Promise<void> {
     /* unsupported */
   }
 }
+
