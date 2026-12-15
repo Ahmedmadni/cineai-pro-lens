@@ -22,11 +22,9 @@ export function MetadataInspector({ capture, onClose }: Props) {
   const lib = useGalleryLibrary();
   const entry = lib.entry(capture.id);
   const [tagDraft, setTagDraft] = useState("");
-  const [albumDraft, setAlbumDraft] = useState(entry.album ?? "");
+  const [albumEdit, setAlbumEdit] = useState<{ id: string; value: string } | null>(null);
+  const albumDraft = albumEdit?.id === capture.id ? albumEdit.value : entry.album ?? "";
   const albumInputId = useId();
-  useEffect(() => {
-    setAlbumDraft(entry.album ?? "");
-  }, [capture.id, entry.album]);
   useEffect(() => setTagDraft(""), [capture.id]);
   const [observed, setObserved] = useState<{ id: string; value: VideoProbe | null } | null>(null);
   useEffect(() => {
@@ -118,7 +116,7 @@ export function MetadataInspector({ capture, onClose }: Props) {
 
         <form className="mt-4" onSubmit={event => {
           event.preventDefault();
-          if (lib.setAlbum(capture.id, albumDraft.trim() || null)) setAlbumDraft(albumDraft.trim());
+          if (lib.setAlbum(capture.id, albumDraft.trim() || null)) setAlbumEdit(null);
         }}>
           <label htmlFor={albumInputId} className="mb-2 flex items-center gap-1 text-xs font-bold text-white/70">
             <Folder className="h-3.5 w-3.5" /> الألبوم
@@ -129,7 +127,7 @@ export function MetadataInspector({ capture, onClose }: Props) {
               id={albumInputId}
               list={`${albumInputId}-options`}
               value={albumDraft}
-              onChange={event => setAlbumDraft(event.target.value)}
+              onChange={event => setAlbumEdit({ id: capture.id, value: event.target.value })}
               placeholder="اسم الألبوم"
               className="h-10 min-w-0 flex-1 rounded-xl bg-white/10 px-3 text-xs text-white outline-none focus:ring-2 focus:ring-primary/60"
             />

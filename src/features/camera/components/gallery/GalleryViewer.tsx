@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X, Download, Trash2, Video, Grid3X3, Info, Upload, Star, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAndroidBackButton } from "@/features/platform/native/hooks";
 import type { Capture } from "../../types";
 import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
 import { galleryNavigation } from "../../engine/gallery/galleryNavigation";
@@ -27,6 +28,13 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
   const activeThumbnailRef = useRef<HTMLButtonElement>(null);
   const navigation = useMemo(() => galleryNavigation(captures, current.id), [captures, current.id]);
   const fav = lib.entry(current.id).favorite;
+
+  useAndroidBackButton(() => {
+    if (showMeta) setShowMeta(false);
+    else if (showExport) setShowExport(false);
+    else onClose();
+    return true;
+  });
 
   useEffect(() => {
     const previous = document.activeElement;

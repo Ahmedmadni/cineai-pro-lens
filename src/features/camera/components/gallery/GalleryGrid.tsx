@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { X, Search, Star, Video, Image as ImageIcon, HardDrive, CheckSquare, Square, ArchiveRestore, FolderCog, Tags, CalendarRange } from "lucide-react";
 import type { Capture } from "../../types";
 import { useGalleryLibrary, useStorageEstimate } from "../../engine/gallery/useGalleryLibrary";
-import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter, type GalleryDateRange, type GallerySort } from "../../engine/gallery/galleryQuery";
+import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter, type GalleryDateRange, type GallerySort, type GalleryQuery } from "../../engine/gallery/galleryQuery";
 import type { GalleryEntry } from "../../engine/gallery/store";
 import { GalleryBulkActions } from "./GalleryBulkActions";
 import { ExportCenter } from "./ExportCenter";
@@ -21,7 +21,7 @@ type Filter = GalleryFilter;
 type Props = {
   captures: Capture[];
   onClose: () => void;
-  onOpen: (c: Capture) => void;
+  onOpen: (c: Capture, query: GalleryQuery) => void;
 };
 
 const fmtBytes = (b: number) => {
@@ -54,8 +54,9 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const hasDateOptions = !!dateRange.from || !!dateRange.to || sort !== "newest";
 
   const albums = useMemo(() => galleryAlbums(captures, lib.entries), [captures, lib.entries]);
-  const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album, tag, dateFrom: dateRange.from, dateTo: dateRange.to, sort }),
-    [captures, lib.entries, filter, query, album, tag, dateRange.from, dateRange.to, sort]);
+  const currentQuery = useMemo<GalleryQuery>(() => ({ filter, query, album, tag, dateFrom: dateRange.from, dateTo: dateRange.to, sort }),
+    [filter, query, album, tag, dateRange.from, dateRange.to, sort]);
+  const filtered = useMemo(() => filterGallery(captures, lib.entries, currentQuery), [captures, lib.entries, currentQuery]);
   // An action always targets current matches, even before effect cleanup runs.
   const selectedIds = useMemo(() => filtered.filter(capture => selected.has(capture.id)).map(capture => capture.id), [filtered, selected]);
   useEffect(() => {
@@ -205,7 +206,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
                   <button
                     key={c.id}
                     onClick={() => {
-                      if (!selecting) { onOpen(c); return; }
+                      if (!selecting) { onOpen(c, currentQuery); return; }
                       setSelected(current => {
                         const next = new Set(current);
                         if (next.has(c.id)) next.delete(c.id); else next.add(c.id);

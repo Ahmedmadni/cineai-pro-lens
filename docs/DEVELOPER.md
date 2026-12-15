@@ -313,6 +313,28 @@ Modified/composing keys, editable fields, video controls and open details/export
 drawers do not trigger navigation. Focus returns to the opener when it still
 exists. Current capture changes dismiss stale drawers and remount media by ID,
 so video controls/playback belong to the selected file. Missing current IDs have
-no navigation targets and show an unavailable-list state. The existing caller
-continues to provide the full gallery; grid filter scope is not persisted here.
+no navigation targets and show an unavailable-list state.
+
+### Grid-to-viewer sessions
+
+The camera's grid entry opens GalleryBrowser, which keeps the grid mounted while
+the viewer is open. The grid wrapper is invisible, inert and aria-hidden during
+viewing, retaining its filters, sort, scroll offset and expanded render window.
+Closing the viewer, Escape or its grid button returns to that same grid session.
+Closing the grid ends the session; direct camera previews retain full-gallery scope.
+
+Opening a thumbnail passes the complete query. Viewer neighbors, counter and
+thumbnail window use all live matching captures in the query's order, including
+results beyond the grid's render window. Metadata edits and capture deletion are
+re-evaluated; if the current capture no longer matches, the viewer returns to the
+grid and clears its ID so later edits cannot reopen it. Capture objects resolve
+from the live collection, avoiding stale media references. Hidden grid controls
+cannot receive keyboard focus. The viewer's native back handler closes details
+or export first, then returns to its caller, ahead of the camera's outer handler.
+Session state does not write metadata or media. Native hardware validation remains
+separate from browser component tests.
+
+The details drawer keeps an album edit bound to its capture ID until successful
+save. Storage hydration or external album updates cannot overwrite a dirty draft;
+failed saves retain it, and an untouched field follows current saved metadata.
 
