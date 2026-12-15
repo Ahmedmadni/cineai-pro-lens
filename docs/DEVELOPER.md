@@ -283,3 +283,19 @@ if something changed. Missing metadata is created only for an actual addition.
 Storage errors retain the draft and saved data. The preview is not a transaction;
 late metadata edits are recomputed and the existing cross-window limitation applies.
 
+### Shooting periods and chronological order
+
+Gallery date options apply an inclusive local calendar-day range, with either end
+optional. Today and last-seven-days presets use device-local calendar arithmetic
+(today plus six previous days), including DST transitions. Invalid or inverted
+ranges are rejected; the query fails closed for invalid bounds. Date filtering
+combines with the existing album, tag, text, media and favorites conditions.
+
+Newest remains the default; oldest reverses timestamps and day-group order.
+Equal timestamps retain input order. Unknown dates appear last with no range and
+are excluded when either bound is active. Query sorting does not mutate captures.
+Draft options apply together; closing cancels them. A removable chip resets the
+period and ordering. Changed dates/order clear selection, reset scrolling and
+restore the initial render window. Select-all and batch actions use the complete
+matching set. These are session view options and do not write metadata or media.
+

@@ -2,10 +2,10 @@
 // Timeline groups (اليوم / أمس / تاريخ), search, filters, favorites,
 // storage indicator and lightweight windowing for large libraries.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, Search, Star, Video, Image as ImageIcon, HardDrive, CheckSquare, Square, ArchiveRestore, FolderCog, Tags } from "lucide-react";
+import { X, Search, Star, Video, Image as ImageIcon, HardDrive, CheckSquare, Square, ArchiveRestore, FolderCog, Tags, CalendarRange } from "lucide-react";
 import type { Capture } from "../../types";
 import { useGalleryLibrary, useStorageEstimate } from "../../engine/gallery/useGalleryLibrary";
-import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter } from "../../engine/gallery/galleryQuery";
+import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter, type GalleryDateRange, type GallerySort } from "../../engine/gallery/galleryQuery";
 import type { GalleryEntry } from "../../engine/gallery/store";
 import { GalleryBulkActions } from "./GalleryBulkActions";
 import { ExportCenter } from "./ExportCenter";
@@ -14,6 +14,7 @@ import { GalleryBackup } from "./GalleryBackup";
 import { AlbumManager } from "./AlbumManager";
 import { TagManager } from "./TagManager";
 import { SelectedTagEditor } from "./SelectedTagEditor";
+import { GalleryDateOptions } from "./GalleryDateOptions";
 
 type Filter = GalleryFilter;
 
@@ -47,16 +48,20 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const [showTags, setShowTags] = useState(false);
   const [showSelectedTags, setShowSelectedTags] = useState(false);
   const [tag, setTag] = useState<string | undefined>(undefined);
+  const [dateRange, setDateRange] = useState<GalleryDateRange>({ from: "", to: "" });
+  const [sort, setSort] = useState<GallerySort>("newest");
+  const [showDateOptions, setShowDateOptions] = useState(false);
+  const hasDateOptions = !!dateRange.from || !!dateRange.to || sort !== "newest";
 
   const albums = useMemo(() => galleryAlbums(captures, lib.entries), [captures, lib.entries]);
-  const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album, tag }),
-    [captures, lib.entries, filter, query, album, tag]);
+  const filtered = useMemo(() => filterGallery(captures, lib.entries, { filter, query, album, tag, dateFrom: dateRange.from, dateTo: dateRange.to, sort }),
+    [captures, lib.entries, filter, query, album, tag, dateRange.from, dateRange.to, sort]);
   // An action always targets current matches, even before effect cleanup runs.
   const selectedIds = useMemo(() => filtered.filter(capture => selected.has(capture.id)).map(capture => capture.id), [filtered, selected]);
   useEffect(() => {
     setSelected(new Set());
     setNotice(null);
-  }, [filter, query, album, tag]);
+  }, [filter, query, album, tag, dateRange.from, dateRange.to, sort]);
   useEffect(() => {
     const available = new Set(filtered.map(capture => capture.id));
     setSelected(current => {
@@ -75,7 +80,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   useEffect(() => {
     setLimit(60);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [filter, query, album, tag]);
+  }, [filter, query, album, tag, dateRange.from, dateRange.to, sort]);
   const visible = filtered.slice(0, limit);
 
   const groups = useMemo(() => {
@@ -86,7 +91,8 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
       if (arr) arr.push(c);
       else map.set(k, [c]);
     }
-    return [...map.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
+    // Preserve the query order for both day groups and captures within each day.
+    return [...map.entries()];
   }, [visible]);
 
   const onScroll = () => {
@@ -148,6 +154,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
         ))}
         <button type="button" onClick={() => setShowTags(true)} aria-label="إدارة الوسوم" className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-white/70"><Tags className="h-3.5 w-3.5" /> الوسوم</button>
         {tag && <button type="button" aria-label="مسح فلتر الوسم" onClick={() => setTag(undefined)} className="flex shrink-0 items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs text-primary-foreground"><span className="max-w-32 truncate">{tag}</span><X className="h-3 w-3" /></button>}
+        {hasDateOptions && <button type="button" aria-label="مسح التاريخ والترتيب" onClick={() => { setDateRange({ from: "", to: "" }); setSort("newest"); }} className="flex shrink-0 items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs text-primary-foreground"><span>{dateRange.from || dateRange.to ? `${dateRange.from || "البداية"} — ${dateRange.to || "النهاية"} · ` : ""}{sort === "oldest" ? "الأقدم أولًا" : "الأحدث أولًا"}</span><X className="h-3 w-3" /></button>}
         <span className="mr-auto shrink-0 text-[10px] text-white/40">{filtered.length} عنصر</span>
       </div>
 
@@ -167,6 +174,8 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
           {typeof album === "string" && !albums.includes(album) && <option value={`album:${album}`}>{album} (فارغ)</option>}
           {albums.map(name => <option key={name} value={`album:${name}`}>{name}</option>)}
         </select>
+        <button type="button" onClick={() => setShowDateOptions(true)} aria-label="التاريخ والترتيب" aria-pressed={hasDateOptions}
+          className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${hasDateOptions ? "bg-primary text-primary-foreground" : "bg-white/10 text-white"}`}><CalendarRange className="h-5 w-5" /></button>
         <button type="button" onClick={() => setShowAlbums(true)} aria-label="إدارة الألبومات"
           className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-white"><FolderCog className="h-5 w-5" /></button>
         <button type="button" onClick={() => setShowBackup(true)} aria-label="نسخ تنظيم المعرض واستعادته"
@@ -232,6 +241,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
       </div>
 
       {exportTargets && <ExportCenter captures={exportTargets} onClose={() => setExportTargets(null)} />}
+      {showDateOptions && <GalleryDateOptions range={dateRange} sort={sort} onClose={() => setShowDateOptions(false)} onApply={(range, order) => { setDateRange(range); setSort(order); setShowDateOptions(false); }} />}
       {showSelectedTags && <SelectedTagEditor ids={selectedIds} onClose={() => setShowSelectedTags(false)} onApplied={summary => setNotice(`تم تعديل وسوم ${summary.affected} لقطة`)} />}
       {showExportTasks && <ExportTasks onClose={() => setShowExportTasks(false)} />}
       {showBackup && <GalleryBackup captures={captures} onClose={() => setShowBackup(false)} />}
