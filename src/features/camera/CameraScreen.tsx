@@ -8,7 +8,7 @@ import { useCameraStream } from "./hooks/useCameraStream";
 import { manualConstraints } from "./hooks/manualConstraints";
 import { useCapture } from "./hooks/useCapture";
 import { createFilteredStream } from "./engine/video/filteredStream";
-import { videoFormat } from "./engine/video/videoFormat";
+import { saveOriginalCapture } from "./engine/gallery/originalMedia";
 import { useRecorder } from "./hooks/useRecorder";
 import { useHistogram } from "./hooks/useHistogram";
 import { useOrientation } from "./hooks/useOrientation";
@@ -29,7 +29,7 @@ import { useCameraGestures } from "./hooks/useCameraGestures";
 import { useComputationalCapture, type ComputationalMode } from "./hooks/useComputationalCapture";
 import { useHaptics } from "./hooks/useHaptics";
 import { BeforeAfterSplit } from "./components/overlays/BeforeAfterSplit";
-import { saveMedia, useAndroidBackButton, useImmersiveChrome } from "@/features/platform/native";
+import { useAndroidBackButton, useImmersiveChrome } from "@/features/platform/native";
 
 import { ProTopBar } from "./components/shell/ProTopBar";
 import { ToolDock, type ToolKey } from "./components/shell/ToolDock";
@@ -451,23 +451,9 @@ export function CameraScreen() {
   // On Android this writes into the device gallery via MediaStore;
   // in the browser it falls back to a normal download.
   const downloadCapture = async (cap: Capture) => {
-    const isPhoto = cap.type === "photo";
-    const format = videoFormat(cap.blob.type);
-    const fileName = `cineai-${cap.type}-${cap.id.slice(0, 8)}.${isPhoto ? "jpg" : format.extension}`;
-    try {
-      const blob = cap.blob;
-      const res = await saveMedia({
-        blob,
-        fileName,
-        mimeType: isPhoto ? "image/jpeg" : format.mime,
-      });
-      haptic(res.ok ? "success" : "warning");
-    } catch {
-      const a = document.createElement("a");
-      a.href = cap.url;
-      a.download = fileName;
-      a.click();
-    }
+    const result = await saveOriginalCapture(cap);
+    haptic(result.ok ? "success" : "warning");
+    return result;
   };
 
   // Auto-hide chrome after 3.5s inactivity. Always visible while a panel is open or recording.

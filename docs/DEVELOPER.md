@@ -431,3 +431,21 @@ remain unverified. This changes fabricated photo fallback values to unknowns;
 external JSON consumers should accept nulls. No camera capture, EXIF extraction,
 media mutation, sidecar persistence or export encoding is added.
 
+### Saving original captures
+
+The viewer's download action forwards the original Blob to saveMedia once. Image
+extensions/MIME now follow Blob.type (PNG/WebP/etc.) rather than relabeling every
+photo JPEG; video containers keep videoFormat mapping. Missing/unknown types use
+a generic .bin extension. This uses declared Blob MIME, not header sniffing or a
+codec detector. Filenames sanitize and bound capture IDs. No image conversion,
+preview crop/zoom, file bytes or organization record is changed.
+
+The camera returns the actual save result to the viewer. One in-flight viewer
+action disables duplicate clicks, reports pending/success/failure and allows manual
+retry. Browser feedback says a download was requested; native feedback identifies
+MediaStore versus filesystem. Navigation remains available while a prior save is
+pending; old results do not appear on a new capture/Blob or after unmount. This
+does not cancel an already submitted persistence request. Empty media is rejected.
+There is no additional fallback publication after a failed/uncertain save result.
+The shared browser bridge now revokes its URL even when the download click throws.
+

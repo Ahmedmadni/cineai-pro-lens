@@ -10,6 +10,8 @@ import { ExportCenter } from "./ExportCenter";
 import { PhotoPreview } from "./PhotoPreview";
 import { VideoPreview } from "./VideoPreview";
 import { CaptureDeleteDialog, type DeleteCaptureHandler } from "./CaptureDeleteDialog";
+import type { OriginalCaptureSaver } from "../../engine/gallery/originalMedia";
+import type { SaveMediaResult } from "@/features/platform/native/types";
 
 type Props = {
   captures: Capture[];
@@ -17,11 +19,12 @@ type Props = {
   onClose: () => void;
   onSelect: (c: Capture) => void;
   onDelete: DeleteCaptureHandler;
-  onDownload: (c: Capture) => void;
+  onDownload: OriginalCaptureSaver;
   onOpenGrid?: () => void;
 };
 
 const controlClass = "h-10 w-10 shrink-0 rounded-full bg-camera-control p-0 [&_svg]:size-5";
+type OriginalSaveState = { id: string; blob: Blob; status: "pending" | "success" | "error"; result?: SaveMediaResult };
 
 export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, onDownload, onOpenGrid }: Props) {
   const lib = useGalleryLibrary();
@@ -31,6 +34,10 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
   const deletePending = useRef(false);
   const restoreDeleteFocus = useRef(false);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const [originalSave, setOriginalSave] = useState<OriginalSaveState | null>(null);
+  const saveOwner = useRef<symbol | null>(null);
+  const alive = useRef(true);
+  const currentCapture = useRef(current); currentCapture.current = current;
   const rootRef = useRef<HTMLDivElement>(null);
   const activeThumbnailRef = useRef<HTMLButtonElement>(null);
   const navigation = useMemo(() => galleryNavigation(captures, current.id), [captures, current.id]);
@@ -45,9 +52,10 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
   });
 
   useEffect(() => {
+    alive.current = true;
     const previous = document.activeElement;
     rootRef.current?.focus();
-    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
+    return () => { alive.current = false; if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
   }, []);
   useEffect(() => {
     setShowMeta(false); setShowExport(false); setDeleteTarget(null); deletePending.current = false;
@@ -59,6 +67,29 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
       restoreDeleteFocus.current = false; deleteButtonRef.current?.focus({ preventScroll: true });
     }
   }, [deleteTarget]);
+  useEffect(() => { setOriginalSave(state => state?.status === "pending" ? state : null); }, [current.id, current.blob]);
+
+  const downloadOriginal = async () => {
+    if (saveOwner.current) return;
+    const owner = Symbol(), target = { ...current };
+    saveOwner.current = owner; setOriginalSave({ id: target.id, blob: target.blob, status: "pending" });
+    try {
+      const result = await onDownload(target);
+      if (alive.current && saveOwner.current === owner) {
+        const same = currentCapture.current.id === target.id && currentCapture.current.blob === target.blob;
+        setOriginalSave(same ? { id: target.id, blob: target.blob, status: result.ok && result.via !== "none" ? "success" : "error", result } : null);
+      }
+    } catch {
+      if (alive.current && saveOwner.current === owner) {
+        const same = currentCapture.current.id === target.id && currentCapture.current.blob === target.blob;
+        setOriginalSave(same ? { id: target.id, blob: target.blob, status: "error" } : null);
+      }
+    } finally { if (saveOwner.current === owner) saveOwner.current = null; }
+  };
+  const sameSaveTarget = originalSave !== null && originalSave.id === current.id && originalSave.blob === current.blob;
+  const saveMessage = originalSave?.status === "pending" ? sameSaveTarget ? "جارٍ حفظ الملف الأصلي…" : "جارٍ حفظ اللقطة السابقة…"
+    : sameSaveTarget && originalSave?.status === "error" ? originalSave.result?.error === "EMPTY_MEDIA" ? "اللقطة لا تحتوي على ملف قابل للحفظ." : "تعذر حفظ الملف الأصلي. أعد المحاولة."
+    : sameSaveTarget && originalSave?.status === "success" ? originalSave.result?.via === "download" ? "تم طلب تنزيل الملف الأصلي." : originalSave.result?.via === "mediastore" ? "تم حفظ الملف الأصلي في معرض الجهاز." : "تم حفظ الملف الأصلي في ملفات الجهاز." : null;
 
   const select = (capture: Capture | null | undefined) => {
     if (capture && capture.id !== current.id) onSelect(capture);
@@ -90,10 +121,11 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
         <Button type="button" variant="camera" size="icon" onClick={() => lib.toggleFavorite(current.id)} className={controlClass} aria-label="مفضلة" aria-pressed={fav}><Star className={fav ? "fill-primary text-primary" : ""} /></Button>
         <Button type="button" variant="camera" size="icon" onClick={() => setShowMeta(true)} className={controlClass} aria-label="التفاصيل"><Info /></Button>
         <Button type="button" variant="camera" size="icon" onClick={() => setShowExport(true)} className={controlClass} aria-label="تصدير"><Upload /></Button>
-        <Button type="button" variant="camera" size="icon" onClick={() => onDownload(current)} className={controlClass} aria-label="تنزيل"><Download /></Button>
+        <Button type="button" variant="camera" size="icon" disabled={originalSave?.status === "pending"} aria-busy={originalSave?.status === "pending"} onClick={() => { void downloadOriginal(); }} className={controlClass} aria-label="تنزيل" title="حفظ الملف الأصلي"><Download /></Button>
         <Button ref={deleteButtonRef} type="button" variant="camera" size="icon" onClick={() => { restoreDeleteFocus.current = true; deletePending.current = false; setDeleteTarget({ ...current }); }} className={`${controlClass} bg-destructive/80 text-destructive-foreground hover:bg-destructive`} aria-label="حذف"><Trash2 /></Button>
       </div>
       {lib.error && <p role="alert" className="mx-3 rounded-xl bg-destructive/15 p-3 text-xs">{lib.error}</p>}
+      {saveMessage && <p role={originalSave?.status === "error" ? "alert" : "status"} className="mx-3 shrink-0 py-1 text-xs text-camera-foreground/80">{saveMessage}</p>}
       <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden p-2">
         {current.type === "photo" ? <PhotoPreview key={`${current.id}:${current.url}`} src={current.url} interactive={!showMeta && !showExport && !deleteTarget} />
           : <VideoPreview key={`${current.id}:${current.url}`} src={current.url} interactive={!showMeta && !showExport && !deleteTarget} />}
