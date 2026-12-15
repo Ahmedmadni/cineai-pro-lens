@@ -391,3 +391,21 @@ remount the player and reset per-clip choices. These controls affect playback on
 with no transcode, metadata write or change to export settings. Browser WebM tests
 remain separate from physical Android/WebView codec and lifecycle validation.
 
+### Metadata copy and JSON delivery
+
+The details drawer snapshots its current JSON when Copy/Export is invoked, with
+one in-flight action per mounted drawer. Clipboard absence/denial and delivery
+failures produce feedback and permit retry; pending actions disable both JSON
+buttons. Feedback is scoped to the capture ID and ignored after unmount. Closing
+the drawer does not cancel an already requested clipboard/share operation.
+
+Capture metadata and organization backups share JSON document delivery. Browser
+requests retain UTF-8 JSON and revoke their object URL even after click failure.
+Native requests stage UTF-8 under a unique cache directory and share the returned
+file URI, bypassing MediaStore. Filenames/folders are restricted to safe document
+paths. The existing Android FileProvider cache path covers these subdirectories.
+Metadata keeps its existing JSON schema and a distinct filename/title/folder.
+UI feedback describes a download/share request, not guaranteed durable storage.
+Recipients need the cache file after the sheet closes, so OS eviction owns cleanup.
+No media or organization record is modified by either action.
+
