@@ -1,6 +1,7 @@
 import { packNativeLut } from "@/features/platform/native/camera/nativeLut";
 import { openNativePhoto, supportsNativePhoto } from "@/features/platform/native/camera/nativePhoto";
 import { usePersistentCaptures } from "./engine/gallery/usePersistentCaptures";
+import { CapturePersistenceNotice } from "./components/gallery/CapturePersistenceNotice";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Capture, Facing, FilterCategory, Mode } from "./types";
 import { useSettingsStore } from "./hooks/useSettingsStore";
@@ -99,7 +100,7 @@ export function CameraScreen() {
   const isLandscape = orientation === "landscape";
 
   const [facing, setFacing] = useState<Facing>("environment");
-  const { captures, addCapture, removeCapture: deleteLocalCapture, galleryError, dismissGalleryError } = usePersistentCaptures();
+  const { captures, addCapture, removeCapture: deleteLocalCapture, galleryError, dismissGalleryError, failedSaveCount, retryingSaves, retryFailedSaves } = usePersistentCaptures();
   const [preview, setPreview] = useState<Capture | null>(null);
   const [showGallery, setShowGallery] = useState(false);
 
@@ -754,10 +755,13 @@ export function CameraScreen() {
         {captureError && (
           <div role="alert" className="absolute inset-x-4 top-20 z-[60] rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl" onClick={() => setCaptureError(null)}>{captureError}</div>
         )}
-        {galleryError && (
-          <div role="alert" className="absolute inset-x-4 top-36 z-[60] flex items-center justify-between gap-3 rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl">
-            <span>{galleryError}</span>
-            <button type="button" className="shrink-0 text-primary" onClick={dismissGalleryError}>إغلاق</button>
+        {(galleryError || failedSaveCount > 0 || retryingSaves) && (
+          <div className="absolute inset-x-4 top-36 z-[60] max-h-[40vh] space-y-2 overflow-y-auto" dir="rtl">
+            {galleryError && <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-camera-background p-3 text-sm text-camera-foreground">
+              <span>{galleryError}</span>
+              <button type="button" className="shrink-0 text-primary" onClick={dismissGalleryError}>إغلاق</button>
+            </div>}
+            <CapturePersistenceNotice count={failedSaveCount} retrying={retryingSaves} onRetry={retryFailedSaves} />
           </div>
         )}
         {nativePhotoError && (
