@@ -12,7 +12,7 @@ import { VideoPreview } from "./VideoPreview";
 import { CaptureDeleteDialog, type DeleteCaptureHandler } from "./CaptureDeleteDialog";
 import type { OriginalCaptureSaver } from "../../engine/gallery/originalMedia";
 import type { SaveMediaResult } from "@/features/platform/native/types";
-import { shareOriginalCapture, type OriginalShareResult } from "../../engine/gallery/originalShare";
+import { shareOriginalCapture, type OriginalShareProgress, type OriginalShareResult } from "../../engine/gallery/originalShare";
 
 type Props = {
   captures: Capture[];
@@ -25,10 +25,11 @@ type Props = {
 };
 
 const controlClass = "h-10 w-10 shrink-0 rounded-full bg-camera-control p-0 [&_svg]:size-5";
-type OriginalActionState = { id: string; blob: Blob; kind: "save" | "share"; status: "pending" | "success" | "error" | "cancelled" | "unsupported"; result?: SaveMediaResult; shareResult?: OriginalShareResult };
+type OriginalActionState = { id: string; blob: Blob; kind: "save" | "share"; status: "pending" | "success" | "error" | "cancelled" | "unsupported"; result?: SaveMediaResult; shareResult?: OriginalShareResult; progress?: OriginalShareProgress; cancelling?: boolean };
 
 function originalActionMessage(action: OriginalActionState | null, same: boolean): string | null {
   if (!action) return null;
+  if (action.status === "pending" && action.cancelling) return "جارٍ إلغاء تجهيز الملف…";
   if (action.status === "pending") return action.kind === "share" ? same ? "جارٍ مشاركة الملف الأصلي…" : "جارٍ مشاركة اللقطة السابقة…" : same ? "جارٍ حفظ الملف الأصلي…" : "جارٍ حفظ اللقطة السابقة…";
   if (!same) return null;
   if (action.kind === "share") {
@@ -96,7 +97,9 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
         outcome = { id: target.id, blob: target.blob, kind, status: result.ok && result.via !== "none" ? "success" : "error", result };
       } else {
         const controller = new AbortController(); shareController.current = controller;
-        const result = await shareOriginalCapture(target, controller.signal);
+        const result = await shareOriginalCapture(target, controller.signal, progress => {
+          if (alive.current && actionOwner.current === owner) setOriginalAction(state => state?.status === "pending" && !state.cancelling ? { ...state, progress } : state);
+        });
         outcome = { id: target.id, blob: target.blob, kind, status: result.status === "requested" ? "success" : result.status === "failed" ? "error" : result.status, shareResult: result };
       }
       if (alive.current && actionOwner.current === owner) {
@@ -114,6 +117,12 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
   const actionMessage = originalActionMessage(originalAction, sameActionTarget);
   const actionPending = originalAction?.status === "pending";
   const sharingPending = actionPending && originalAction.kind === "share";
+  const preparingShare = sharingPending && originalAction.progress?.phase === "preparing";
+  const cancelSharePreparation = () => {
+    if (!preparingShare || originalAction.cancelling || !shareController.current) return;
+    shareController.current.abort();
+    setOriginalAction(state => state?.status === "pending" ? { ...state, cancelling: true } : state);
+  };
 
   const select = (capture: Capture | null | undefined) => {
     if (capture && capture.id !== current.id) onSelect(capture);
@@ -151,6 +160,11 @@ export function GalleryViewer({ captures, current, onClose, onSelect, onDelete, 
       </div>
       {lib.error && <p role="alert" className="mx-3 rounded-xl bg-destructive/15 p-3 text-xs">{lib.error}</p>}
       {actionMessage && <p role={originalAction?.status === "error" ? "alert" : "status"} className="mx-3 shrink-0 py-1 text-xs text-camera-foreground/80">{actionMessage}</p>}
+      {preparingShare && <div className="mx-3 flex shrink-0 flex-wrap items-center gap-2 pb-1">
+        <progress aria-label="تجهيز الملف للمشاركة" max={originalAction.progress!.totalBytes} value={originalAction.progress!.completedBytes} className="h-2 min-w-16 flex-1 accent-primary" />
+        <span className="text-xs tabular-nums" aria-hidden="true">{Math.floor(100 * originalAction.progress!.completedBytes / originalAction.progress!.totalBytes)}%</span>
+        <Button type="button" variant="camera" size="sm" disabled={originalAction.cancelling} onClick={cancelSharePreparation} className="shrink-0 text-xs">إلغاء التجهيز</Button>
+      </div>}
       <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden p-2">
         {current.type === "photo" ? <PhotoPreview key={`${current.id}:${current.url}`} src={current.url} interactive={!showMeta && !showExport && !deleteTarget && !sharingPending} />
           : <VideoPreview key={`${current.id}:${current.url}`} src={current.url} interactive={!showMeta && !showExport && !deleteTarget && !sharingPending} />}

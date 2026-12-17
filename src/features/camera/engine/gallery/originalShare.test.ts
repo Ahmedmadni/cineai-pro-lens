@@ -5,7 +5,7 @@ import { Share } from "@capacitor/share";
 import { saveMedia } from "@/features/platform/native/bridge";
 import { MEDIA_CHUNK_BYTES, readBlobAsBase64 } from "@/features/platform/native/mediaChunks";
 import type { Capture } from "../../types";
-import { shareOriginalCapture } from "./originalShare";
+import { shareOriginalCapture, type OriginalShareProgress } from "./originalShare";
 
 vi.mock("@/features/platform/native/capabilities", () => ({ isNative: vi.fn() }));
 vi.mock("@/features/platform/native/bridge", () => ({ saveMedia: vi.fn() }));
@@ -104,5 +104,62 @@ describe("sharing original captures", () => {
     vi.mocked(isNative).mockReturnValue(true); const controller = new AbortController();
     vi.mocked(Filesystem.writeFile).mockImplementation(async () => { controller.abort(); return { uri: "file:///cache/complete" }; });
     expect(await shareOriginalCapture(capture(), controller.signal)).toEqual({ status: "cancelled" }); expect(Share.share).not.toHaveBeenCalled(); expect(Filesystem.deleteFile).toHaveBeenCalledTimes(1);
+  });
+  it("reports only completed writes, then transitions to a non-cancellable handoff", async () => {
+    vi.mocked(isNative).mockReturnValue(true);
+    const totalBytes = MEDIA_CHUNK_BYTES * 2 + 17, progress: OriginalShareProgress[] = [];
+    let finishWrite!: (value: { uri: string }) => void;
+    vi.mocked(Filesystem.writeFile).mockImplementation(() => new Promise(resolve => { finishWrite = resolve; }));
+    const pending = shareOriginalCapture(capture(new Blob([new Uint8Array(totalBytes)])), undefined, value => progress.push(value));
+    await vi.waitFor(() => expect(Filesystem.writeFile).toHaveBeenCalledTimes(1));
+    expect(progress).toEqual([{ phase: "preparing", completedBytes: 0, totalBytes }]);
+    finishWrite({ uri: "file:///cache/complete" });
+    expect(await pending).toEqual({ status: "requested" });
+    expect(progress).toEqual([0, MEDIA_CHUNK_BYTES, MEDIA_CHUNK_BYTES * 2, totalBytes].map(completedBytes => ({ phase: "preparing", completedBytes, totalBytes })).concat([{ phase: "handoff", completedBytes: totalBytes, totalBytes }]));
+  });
+  it("does not report failed appended bytes as prepared", async () => {
+    vi.mocked(isNative).mockReturnValue(true); vi.mocked(Filesystem.appendFile).mockRejectedValue(new Error("disk full"));
+    const progress: OriginalShareProgress[] = [], totalBytes = MEDIA_CHUNK_BYTES + 1;
+    expect(await shareOriginalCapture(capture(new Blob([new Uint8Array(totalBytes)])), undefined, value => progress.push(value))).toEqual({ status: "failed", error: "STAGING_FAILED" });
+    expect(progress.map(value => [value.phase, value.completedBytes])).toEqual([["preparing", 0], ["preparing", MEDIA_CHUNK_BYTES]]);
+    expect(Filesystem.deleteFile).toHaveBeenCalledTimes(1);
+  });
+  it("allows cancellation before preparation performs any native work", async () => {
+    vi.mocked(isNative).mockReturnValue(true); const controller = new AbortController();
+    expect(await shareOriginalCapture(capture(), controller.signal, () => controller.abort())).toEqual({ status: "cancelled" });
+    expect(Share.canShare).not.toHaveBeenCalled(); expect(Filesystem.writeFile).not.toHaveBeenCalled(); expect(Share.share).not.toHaveBeenCalled();
+  });
+  it("allows cancellation at 100% prepared before handoff and cleans up", async () => {
+    vi.mocked(isNative).mockReturnValue(true); const controller = new AbortController(), source = capture();
+    expect(await shareOriginalCapture(source, controller.signal, value => {
+      if (value.phase === "preparing" && value.completedBytes === value.totalBytes) controller.abort();
+    })).toEqual({ status: "cancelled" });
+    expect(Share.share).not.toHaveBeenCalled(); expect(Filesystem.deleteFile).toHaveBeenCalledTimes(1);
+  });
+  it("does not claim to cancel an already starting native handoff", async () => {
+    vi.mocked(isNative).mockReturnValue(true); const controller = new AbortController();
+    expect(await shareOriginalCapture(capture(), controller.signal, value => {
+      if (value.phase === "handoff") controller.abort();
+    })).toEqual({ status: "requested" });
+    expect(Share.share).toHaveBeenCalledTimes(1); expect(Filesystem.deleteFile).not.toHaveBeenCalled();
+  });
+  it("isolates observer exceptions from native writes, handoff and cleanup", async () => {
+    vi.mocked(isNative).mockReturnValue(true);
+    expect(await shareOriginalCapture(capture(), undefined, () => { throw new Error("observer"); })).toEqual({ status: "requested" });
+    expect(Share.share).toHaveBeenCalledTimes(1); expect(Filesystem.deleteFile).not.toHaveBeenCalled();
+  });
+  it("settles cancellation even if best-effort partial-file cleanup fails", async () => {
+    vi.mocked(isNative).mockReturnValue(true); const controller = new AbortController();
+    vi.mocked(Filesystem.writeFile).mockImplementation(async () => { controller.abort(); return { uri: "file:///cache/partial" }; });
+    vi.mocked(Filesystem.deleteFile).mockRejectedValue(new Error("cleanup unavailable"));
+    expect(await shareOriginalCapture(capture(), controller.signal)).toEqual({ status: "cancelled" });
+    expect(Filesystem.deleteFile).toHaveBeenCalledTimes(1); expect(Share.share).not.toHaveBeenCalled();
+  });
+  it("never advertises cancellable preparation for web sharing or delays its activation", async () => {
+    const progress = vi.fn(() => { throw new Error("observer"); });
+    const pending = shareOriginalCapture(capture(), undefined, progress);
+    expect(web.share).toHaveBeenCalledTimes(1); expect(progress).toHaveBeenCalledTimes(1);
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ phase: "handoff", completedBytes: 0 }));
+    expect(await pending).toEqual({ status: "requested" });
   });
 });
