@@ -449,3 +449,23 @@ does not cancel an already submitted persistence request. Empty media is rejecte
 There is no additional fallback publication after a failed/uncertain save result.
 The shared browser bridge now revokes its URL even when the download click throws.
 
+### Sharing original captures
+
+The viewer adds explicit file sharing alongside saving; both actions share one
+in-flight guard. Web sharing requires navigator.canShare({files}) support and
+invokes navigator.share before any await to retain click activation. The File
+wraps original bytes with the original MIME/extension mapping. Unsupported share,
+cancellation and failure never fall back to downloads or other publication.
+
+Native sharing does not call saveMedia/MediaStore. It stages the Blob sequentially
+in bounded base64 chunks under a unique private cache path and shares its completed
+file URI. Failed/aborted staging removes only that partial cache file; once the
+share sheet is invoked, the file remains for recipient reads and OS cache eviction.
+Closing the viewer aborts staging before handoff; an already open OS share sheet
+cannot be withdrawn by that signal. No native gallery copy is created.
+
+Feedback distinguishes requested, cancelled, unsupported and failed outcomes and
+stays scoped to capture ID/Blob. Sharing pauses the video/disables photo gestures
+until completion. There is no claim that a recipient received or retained a file.
+Physical native recipients/FileProvider lifecycle remain separate device checks.
+
