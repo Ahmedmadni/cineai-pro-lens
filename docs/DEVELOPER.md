@@ -519,3 +519,18 @@ Closing the screen stops remaining retries and ignores old UI results; already
 queued original autosaves still finish. Nothing here recovers an in-memory Blob
 after app/browser termination, or guarantees space when storage writes fail.
 
+### Retrying gallery restoration
+
+Failed database reads expose an explicit restore retry without reloading the
+camera. Restore reads are single-flight and use a session token; responses from
+an unmounted session cannot allocate object URLs or update a later session.
+Restore failure and pending state are separate from failed saves and deletion
+errors, so successfully retrying one operation does not hide another failure.
+
+Restoration merges only missing, nondeleted IDs and retains current Capture/Blob
+identities, including unsaved captures made while the read was pending. Duplicate
+records and unavailable/empty media do not allocate URLs. A partial allocation
+failure releases every newly created URL and leaves the current collection intact
+for another retry. Live pending deletions remain until deletion is confirmed;
+their markers exclude old database records rather than dropping live captures.
+

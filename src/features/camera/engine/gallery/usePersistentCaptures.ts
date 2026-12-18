@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { removeRecordingFile } from "../video/diskRecording";
 import type { Capture } from "../../types";
 import { captureRepository, mergeCaptures } from "./captureRepository";
+import { restoreGalleryCaptures } from "./restoreCaptures";
 
 export function usePersistentCaptures() {
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [galleryError, setGalleryError] = useState<string | null>(null);
   const [failedSaveCount, setFailedSaveCount] = useState(0);
   const [retryingSaves, setRetryingSaves] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  const [restoringCaptures, setRestoringCaptures] = useState(true);
+  const restoreOwner = useRef<symbol | null>(null);
   const failedSaves = useRef(new Map<string, Capture>());
   const retryOwner = useRef<symbol | null>(null);
   const items = useRef<Capture[]>([]);
@@ -38,29 +42,34 @@ export function usePersistentCaptures() {
     }
   }, [updateFailedCount]);
 
+  const retryRestoreCaptures = useCallback(async () => {
+    if (!mounted.current || restoreOwner.current) return;
+    const owner = Symbol(); restoreOwner.current = owner; setRestoringCaptures(true);
+    try {
+      const records = await captureRepository.list();
+      if (!mounted.current || restoreOwner.current !== owner) return;
+      items.current = restoreGalleryCaptures(items.current, records, removed.current);
+      setCaptures(items.current);
+      setRestoreFailed(false);
+    } catch {
+      if (mounted.current && restoreOwner.current === owner) setRestoreFailed(true);
+    } finally {
+      if (mounted.current && restoreOwner.current === owner) { restoreOwner.current = null; setRestoringCaptures(false); }
+    }
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
-    let active = true;
-    void captureRepository.list().then(records => {
-      if (!active) return;
-      const restored = records.filter(record =>
-        record.blob instanceof Blob && record.blob.size > 0 &&
-        !removed.current.has(record.id) && !items.current.some(c => c.id === record.id),
-      ).map(record => ({ ...record, url: URL.createObjectURL(record.blob) }));
-      items.current = mergeCaptures(items.current, restored, removed.current);
-      setCaptures(items.current);
-    }).catch(() => {
-      if (active) setGalleryError("تعذر استعادة المعرض المحلي. الملفات المصدّرة إلى الجهاز لا تتأثر.");
-    });
+    void retryRestoreCaptures();
     return () => {
-      active = false;
       mounted.current = false;
+      restoreOwner.current = null;
       retryOwner.current = null;
       failedSaves.current.clear();
       for (const capture of items.current) URL.revokeObjectURL(capture.url);
       items.current = [];
     };
-  }, []);
+  }, [retryRestoreCaptures]);
 
   const addCapture = useCallback((capture: Capture) => {
     if (!mounted.current) { URL.revokeObjectURL(capture.url); return; }
@@ -115,6 +124,6 @@ export function usePersistentCaptures() {
   }, [enqueue, updateFailedCount]);
 
   const dismissGalleryError = useCallback(() => setGalleryError(null), []);
-  return { captures, addCapture, removeCapture, galleryError, dismissGalleryError, failedSaveCount, retryingSaves, retryFailedSaves };
+  return { captures, addCapture, removeCapture, galleryError, dismissGalleryError, failedSaveCount, retryingSaves, retryFailedSaves, restoreFailed, restoringCaptures, retryRestoreCaptures };
 }
 
