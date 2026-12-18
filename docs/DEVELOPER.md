@@ -502,3 +502,20 @@ session. It neither scans the capture repository again nor guarantees writable
 space. The dialog traps focus, handles Escape/native back and restores its opener
 without resetting filters, selection or the grid scroll position.
 
+### Retrying failed local capture writes
+
+Failed autosaves retain their exact in-memory Capture/Blob and expose a count
+with an explicit local-save retry action. A retry snapshots only failed, current
+captures, serializes writes through the existing save/delete queue and continues
+after individual failures. Successful writes remove only that capture's failure;
+partial failures remain available for another manual retry. The retry neither
+exports media nor clears independent restore/delete errors.
+
+Before a queued retry writes, it rechecks the current Capture identity, failure
+membership and deletion marker. A deleted target is skipped, and an older Blob
+cannot overwrite a newer capture. Deletion after an active retry waits for the
+write and then removes the record. Failed deletion restores retry eligibility.
+Closing the screen stops remaining retries and ignores old UI results; already
+queued original autosaves still finish. Nothing here recovers an in-memory Blob
+after app/browser termination, or guarantees space when storage writes fail.
+
