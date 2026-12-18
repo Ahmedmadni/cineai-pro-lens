@@ -38,6 +38,8 @@ import { ToolDock, type ToolKey } from "./components/shell/ToolDock";
 import { ModeSegmented } from "./components/shell/ModeSegmented";
 import { SmartFilterChips } from "./components/controls/SmartFilterChips";
 import { CaptureRow } from "./components/shell/CaptureRow";
+import { CameraStateOverlay } from "./components/shell/CameraStateOverlay";
+import { resolveCameraScreenState } from "./components/shell/cameraState";
 
 import { GridOverlay } from "./components/overlays/GridOverlay";
 import { Histogram } from "./components/overlays/Histogram";
@@ -464,6 +466,15 @@ export function CameraScreen() {
   const showChrome = autoHide.visible;
   const chromeCls = `transition-opacity duration-300 ${showChrome ? "opacity-100" : "opacity-0 pointer-events-none"}`;
 
+  // Startup / empty-library hints for the main screen (errors keep their own overlay).
+  const cameraState = resolveCameraScreenState({
+    ready,
+    error,
+    surfaceOpen: anyPanelOpen,
+    galleryOpen: showGallery,
+    captureCount: captures.length,
+  });
+
   // Tap-to-focus pulse animation marker (purely cosmetic feedback).
   const [tapPulse, setTapPulse] = useState<{ x: number; y: number; t: number } | null>(null);
   const [aeAfLocked, setAeAfLocked] = useState(false);
@@ -771,6 +782,9 @@ export function CameraScreen() {
             {nativePhotoError} <button onClick={() => setNativePhotoError(null)}>إغلاق</button>
           </div>
         )}
+        {/* Startup state: the stream has not produced a preview yet */}
+        {cameraState === "loading" && <CameraStateOverlay state="loading" />}
+
         {/* Stream error */}
         {error && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/90 p-6 text-center">
@@ -1153,14 +1167,17 @@ export function CameraScreen() {
           onOpenGrid={() => { setPreview(null); setShowGallery(true); }}
         />
       )}
-      {showGallery && (
-        <GalleryBrowser
-          captures={captures}
-          onClose={() => setShowGallery(false)}
-          onDelete={removeCapture}
-          onDownload={downloadCapture}
-        />
-      )}
+      {showGallery &&
+        (cameraState === "empty-gallery" ? (
+          <CameraStateOverlay state="empty-gallery" onBack={() => setShowGallery(false)} />
+        ) : (
+          <GalleryBrowser
+            captures={captures}
+            onClose={() => setShowGallery(false)}
+            onDelete={removeCapture}
+            onDownload={downloadCapture}
+          />
+        ))}
 
       {settings.showDiagnostics && (
         <DiagnosticsPanel
