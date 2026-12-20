@@ -3,7 +3,7 @@
 // creator assistant, reel generator, batch processing, prompt workspace,
 // templates and asset library.
 import { useMemo, useState } from "react";
-import { Sparkles, Wand2, Film, Palette, Megaphone, Layers, Bot, BookMarked, Boxes, X, Play, Pause, RotateCcw, Trash2 } from "lucide-react";
+import { Sparkles, Wand2, Film, Palette, Megaphone, Layers, Bot, BookMarked, Boxes, X, Play, Pause, RotateCcw, Trash2, LoaderCircle } from "lucide-react";
 import { FloatingPanel, PanelSection } from "../shell/FloatingPanel";
 import { useStudio } from "../../engine/studio/useStudio";
 import { studioRegistry } from "../../engine/studio/registry";
@@ -303,10 +303,11 @@ function QueueTab({
       <div className="flex flex-col gap-1">
         {jobs.length === 0 && <div className="text-[11px] text-white/40">لا مهام نشطة.</div>}
         {jobs.map((j) => (
-          <div key={j.id} className="rounded-xl bg-white/5 p-2 text-[11px]">
+          <div key={j.id} aria-busy={j.status === "running"} className="rounded-xl bg-white/5 p-2 text-[11px]">
             <div className="flex items-center justify-between">
               <span className="truncate text-white/80">{j.label}</span>
-              <span role="status" className="text-[10px] text-white/40">
+              <span role="status" className="inline-flex items-center gap-1 text-[10px] text-white/40">
+                {j.status === "running" && <LoaderCircle aria-hidden="true" className="h-3 w-3 animate-spin motion-reduce:animate-none" />}
                 {{ pending: "بانتظار التنفيذ…", running: "جارٍ تنفيذ المهمة…", paused: "متوقفة مؤقتًا", done: "اكتملت المهمة", error: "تعذر تنفيذ المهمة", cancelled: "أُلغيت المهمة" }[j.status]}
               </span>
             </div>
