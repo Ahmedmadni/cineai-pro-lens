@@ -1,6 +1,8 @@
 import { packNativeLut } from "@/features/platform/native/camera/nativeLut";
 import { openNativePhoto, supportsNativePhoto } from "@/features/platform/native/camera/nativePhoto";
 import { usePersistentCaptures } from "./engine/gallery/usePersistentCaptures";
+import { CapturePersistenceNotice } from "./components/gallery/CapturePersistenceNotice";
+import { GalleryRestoreNotice } from "./components/gallery/GalleryRestoreNotice";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Capture, Facing, FilterCategory, Mode } from "./types";
 import { useSettingsStore } from "./hooks/useSettingsStore";
@@ -36,6 +38,8 @@ import { ToolDock, type ToolKey } from "./components/shell/ToolDock";
 import { ModeSegmented } from "./components/shell/ModeSegmented";
 import { SmartFilterChips } from "./components/controls/SmartFilterChips";
 import { CaptureRow } from "./components/shell/CaptureRow";
+import { CameraStateOverlay } from "./components/shell/CameraStateOverlay";
+import { resolveCameraScreenState } from "./components/shell/cameraState";
 
 import { GridOverlay } from "./components/overlays/GridOverlay";
 import { Histogram } from "./components/overlays/Histogram";
@@ -99,7 +103,7 @@ export function CameraScreen() {
   const isLandscape = orientation === "landscape";
 
   const [facing, setFacing] = useState<Facing>("environment");
-  const { captures, addCapture, removeCapture: deleteLocalCapture, galleryError, dismissGalleryError } = usePersistentCaptures();
+  const { captures, addCapture, removeCapture: deleteLocalCapture, galleryError, dismissGalleryError, failedSaveCount, retryingSaves, retryFailedSaves, restoreFailed, restoringCaptures, retryRestoreCaptures } = usePersistentCaptures();
   const [preview, setPreview] = useState<Capture | null>(null);
   const [showGallery, setShowGallery] = useState(false);
 
@@ -462,6 +466,15 @@ export function CameraScreen() {
   const showChrome = autoHide.visible;
   const chromeCls = `transition-opacity duration-300 ${showChrome ? "opacity-100" : "opacity-0 pointer-events-none"}`;
 
+  // Startup / empty-library hints for the main screen (errors keep their own overlay).
+  const cameraState = resolveCameraScreenState({
+    ready,
+    error,
+    surfaceOpen: anyPanelOpen,
+    galleryOpen: showGallery,
+    captureCount: captures.length,
+  });
+
   // Tap-to-focus pulse animation marker (purely cosmetic feedback).
   const [tapPulse, setTapPulse] = useState<{ x: number; y: number; t: number } | null>(null);
   const [aeAfLocked, setAeAfLocked] = useState(false);
@@ -754,10 +767,14 @@ export function CameraScreen() {
         {captureError && (
           <div role="alert" className="absolute inset-x-4 top-20 z-[60] rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl" onClick={() => setCaptureError(null)}>{captureError}</div>
         )}
-        {galleryError && (
-          <div role="alert" className="absolute inset-x-4 top-36 z-[60] flex items-center justify-between gap-3 rounded-xl bg-black/90 p-3 text-sm text-white" dir="rtl">
-            <span>{galleryError}</span>
-            <button type="button" className="shrink-0 text-primary" onClick={dismissGalleryError}>إغلاق</button>
+        {(galleryError || failedSaveCount > 0 || retryingSaves || restoreFailed) && (
+          <div className="absolute inset-x-4 top-36 z-[60] max-h-[40vh] space-y-2 overflow-y-auto" dir="rtl">
+            {galleryError && <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-camera-background p-3 text-sm text-camera-foreground">
+              <span>{galleryError}</span>
+              <button type="button" className="shrink-0 text-primary" onClick={dismissGalleryError}>إغلاق</button>
+            </div>}
+            <CapturePersistenceNotice count={failedSaveCount} retrying={retryingSaves} onRetry={retryFailedSaves} />
+            <GalleryRestoreNotice failed={restoreFailed} restoring={restoringCaptures} onRetry={retryRestoreCaptures} />
           </div>
         )}
         {nativePhotoError && (
@@ -765,6 +782,9 @@ export function CameraScreen() {
             {nativePhotoError} <button onClick={() => setNativePhotoError(null)}>إغلاق</button>
           </div>
         )}
+        {/* Startup state: the stream has not produced a preview yet */}
+        {cameraState === "loading" && <CameraStateOverlay state="loading" />}
+
         {/* Stream error */}
         {error && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/90 p-6 text-center">
@@ -1147,14 +1167,17 @@ export function CameraScreen() {
           onOpenGrid={() => { setPreview(null); setShowGallery(true); }}
         />
       )}
-      {showGallery && (
-        <GalleryBrowser
-          captures={captures}
-          onClose={() => setShowGallery(false)}
-          onDelete={removeCapture}
-          onDownload={downloadCapture}
-        />
-      )}
+      {showGallery &&
+        (cameraState === "empty-gallery" ? (
+          <CameraStateOverlay state="empty-gallery" onBack={() => setShowGallery(false)} />
+        ) : (
+          <GalleryBrowser
+            captures={captures}
+            onClose={() => setShowGallery(false)}
+            onDelete={removeCapture}
+            onDownload={downloadCapture}
+          />
+        ))}
 
       {settings.showDiagnostics && (
         <DiagnosticsPanel

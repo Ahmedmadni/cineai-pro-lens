@@ -449,3 +449,88 @@ does not cancel an already submitted persistence request. Empty media is rejecte
 There is no additional fallback publication after a failed/uncertain save result.
 The shared browser bridge now revokes its URL even when the download click throws.
 
+### Sharing original captures
+
+The viewer adds explicit file sharing alongside saving; both actions share one
+in-flight guard. Web sharing requires navigator.canShare({files}) support and
+invokes navigator.share before any await to retain click activation. The File
+wraps original bytes with the original MIME/extension mapping. Unsupported share,
+cancellation and failure never fall back to downloads or other publication.
+
+Native sharing does not call saveMedia/MediaStore. It stages the Blob sequentially
+in bounded base64 chunks under a unique private cache path and shares its completed
+file URI. Failed/aborted staging removes only that partial cache file; once the
+share sheet is invoked, the file remains for recipient reads and OS cache eviction.
+Closing the viewer aborts staging before handoff; an already open OS share sheet
+cannot be withdrawn by that signal. No native gallery copy is created.
+
+Feedback distinguishes requested, cancelled, unsupported and failed outcomes and
+stays scoped to capture ID/Blob. Sharing pauses the video/disables photo gestures
+until completion. There is no claim that a recipient received or retained a file.
+Physical native recipients/FileProvider lifecycle remain separate device checks.
+
+### Cancellable share preparation
+
+Native original sharing reports prepared bytes only after each cache write has
+resolved. The viewer displays a bounded progress bar with an explicit cancel
+action during preparation, including capability checks. Cancelling waits for an
+outstanding native write and best-effort partial-file cleanup before releasing the shared
+save/share guard. It cannot interrupt an already submitted filesystem call.
+
+Progress transitions to handoff immediately before invoking Share; the cancel
+control disappears then. Web sharing has no staged preparation or cancel control
+and retains synchronous invocation under the click's activation. Progress is not
+upload/recipient delivery progress. Observer exceptions cannot affect writes or
+cleanup. Pending progress follows the original operation across navigation;
+terminal results remain scoped to its ID/Blob and are ignored after unmount.
+
+### Gallery storage details
+
+The grid's storage launcher opens a read-only summary of every loaded capture,
+with separate photo/video counts and original Blob byte lengths. The matching
+summary follows the current query across the full result set, including captures
+beyond the incremental grid render limit. These sums describe loaded media file
+lengths, not physical allocation, unique disk blocks or confirmed persistence.
+No media reads/decodes, deletion, organization writes or uploads are needed.
+
+StorageManager estimates are shown separately as origin-wide usage and quota.
+Missing, invalid and nonfinite readings remain unknown instead of becoming zero;
+zero or inconsistent quota does not produce a fabricated percentage. Unsupported
+APIs and failed reads keep the loaded-media summary available. Refresh is explicit
+and single-flight, hydrates after mount and ignores results from an unmounted grid
+session. It neither scans the capture repository again nor guarantees writable
+space. The dialog traps focus, handles Escape/native back and restores its opener
+without resetting filters, selection or the grid scroll position.
+
+### Retrying failed local capture writes
+
+Failed autosaves retain their exact in-memory Capture/Blob and expose a count
+with an explicit local-save retry action. A retry snapshots only failed, current
+captures, serializes writes through the existing save/delete queue and continues
+after individual failures. Successful writes remove only that capture's failure;
+partial failures remain available for another manual retry. The retry neither
+exports media nor clears independent restore/delete errors.
+
+Before a queued retry writes, it rechecks the current Capture identity, failure
+membership and deletion marker. A deleted target is skipped, and an older Blob
+cannot overwrite a newer capture. Deletion after an active retry waits for the
+write and then removes the record. Failed deletion restores retry eligibility.
+Closing the screen stops remaining retries and ignores old UI results; already
+queued original autosaves still finish. Nothing here recovers an in-memory Blob
+after app/browser termination, or guarantees space when storage writes fail.
+
+### Retrying gallery restoration
+
+Failed database reads expose an explicit restore retry without reloading the
+camera. Restore reads are single-flight and use a session token; responses from
+an unmounted session cannot allocate object URLs or update a later session.
+Restore failure and pending state are separate from failed saves and deletion
+errors, so successfully retrying one operation does not hide another failure.
+
+Restoration merges only missing, nondeleted IDs and retains current Capture/Blob
+identities, including unsaved captures made while the read was pending. Duplicate
+records and unavailable/empty media do not allocate URLs. A partial allocation
+failure releases every newly created URL and leaves the current collection intact
+for another retry. Live pending deletions remain until deletion is confirmed;
+their markers exclude old database records rather than dropping live captures.
+

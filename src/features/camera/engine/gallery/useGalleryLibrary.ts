@@ -29,17 +29,4 @@ export function useGalleryLibrary() {
   };
 }
 
-export function useStorageEstimate() {
-  const [info, setInfo] = useState<{ usage: number; quota: number } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void navigator.storage?.estimate?.().then((e) => {
-      if (alive) setInfo({ usage: e.usage ?? 0, quota: e.quota ?? 0 });
-    }).catch(() => { /* estimate is optional, not a writable-space guarantee */ });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return info;
-}
 

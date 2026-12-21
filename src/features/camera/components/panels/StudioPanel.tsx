@@ -3,7 +3,7 @@
 // creator assistant, reel generator, batch processing, prompt workspace,
 // templates and asset library.
 import { useMemo, useState } from "react";
-import { Sparkles, Wand2, Film, Palette, Megaphone, Layers, Bot, BookMarked, Boxes, X, Play, Pause, RotateCcw, Trash2 } from "lucide-react";
+import { Sparkles, Wand2, Film, Palette, Megaphone, Layers, Bot, BookMarked, Boxes, X, Play, Pause, RotateCcw, Trash2, LoaderCircle } from "lucide-react";
 import { FloatingPanel, PanelSection } from "../shell/FloatingPanel";
 import { useStudio } from "../../engine/studio/useStudio";
 import { studioRegistry } from "../../engine/studio/registry";
@@ -303,17 +303,20 @@ function QueueTab({
       <div className="flex flex-col gap-1">
         {jobs.length === 0 && <div className="text-[11px] text-white/40">لا مهام نشطة.</div>}
         {jobs.map((j) => (
-          <div key={j.id} className="rounded-xl bg-white/5 p-2 text-[11px]">
+          <div key={j.id} aria-busy={j.status === "running"} className="rounded-xl bg-white/5 p-2 text-[11px]">
             <div className="flex items-center justify-between">
               <span className="truncate text-white/80">{j.label}</span>
-              <span className="text-[10px] text-white/40">{j.status}</span>
+              <span role="status" className="inline-flex items-center gap-1 text-[10px] text-white/40">
+                {j.status === "running" && <LoaderCircle aria-hidden="true" className="h-3 w-3 animate-spin motion-reduce:animate-none" />}
+                {{ pending: "بانتظار التنفيذ…", running: "جارٍ تنفيذ المهمة…", paused: "متوقفة مؤقتًا", done: "اكتملت المهمة", error: "تعذر تنفيذ المهمة", cancelled: "أُلغيت المهمة" }[j.status]}
+              </span>
             </div>
             <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
               <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(j.progress * 100)}%` }} />
             </div>
             <div className="mt-1 flex justify-end gap-1">
               {j.status === "error" && (
-                <button onClick={() => onRetry(j.id)} className="glass-chip rounded-full px-2 py-0.5 text-[10px]"><RotateCcw className="inline h-3 w-3" /></button>
+                <button onClick={() => onRetry(j.id)} className="glass-chip rounded-full px-2 py-0.5 text-[10px]"><RotateCcw aria-hidden="true" className="inline h-3 w-3" /> إعادة المحاولة</button>
               )}
               {(j.status === "pending" || j.status === "running") && (
                 <button onClick={() => onCancel(j.id)} className="glass-chip rounded-full px-2 py-0.5 text-[10px] text-red-300"><X className="inline h-3 w-3" /></button>
@@ -322,7 +325,7 @@ function QueueTab({
                 <button onClick={() => onRemove(j.id)} className="glass-chip rounded-full px-2 py-0.5 text-[10px]"><Trash2 className="inline h-3 w-3" /></button>
               )}
             </div>
-            {j.error && <div className="mt-1 text-[10px] text-red-300">{j.error}</div>}
+            {j.status === "error" && <div role="alert" className="mt-1 text-[10px] text-red-300">تعذر إكمال المهمة. اضغط «إعادة المحاولة» للمحاولة مجددًا.</div>}
           </div>
         ))}
       </div>
