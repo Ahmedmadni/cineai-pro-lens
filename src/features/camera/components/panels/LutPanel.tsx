@@ -1,7 +1,7 @@
 // Wave C2 — LUT browser panel.
 // Categories + search + favorites/recents + import (.cube/.3dl) + intensity + blend.
 import { useMemo, useRef, useState } from "react";
-import { Upload, Search, Star, Trash2 } from "lucide-react";
+import { Upload, Search, Star, Trash2, LoaderCircle } from "lucide-react";
 import { FloatingPanel, PanelChip, PanelRow, PanelSection } from "../shell/FloatingPanel";
 import { useLuts } from "../../engine/lut/useLuts";
 import { LUT_CATEGORIES, type LutCategory } from "../../engine/lut/presets";
@@ -92,13 +92,15 @@ export function LutPanel(p: Props) {
         />
         <button
           disabled={busy}
+          aria-busy={busy}
           onClick={() => fileRef.current?.click()}
           className="grid h-10 w-10 place-items-center rounded-full border border-primary bg-primary text-primary-foreground shadow disabled:opacity-50"
           aria-label="استيراد LUT"
         >
-          <Upload className="h-4 w-4" />
+          {busy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Upload aria-hidden="true" className="h-4 w-4" />}
         </button>
       </div>
+      {busy && <p role="status" className="mb-3 text-xs text-white/70">جارٍ استيراد ملفات LUT…</p>}
 
       <PanelSection title="عمق خرج 3DL (قبل الاستيراد)">
         <div className="flex flex-wrap gap-1.5">
