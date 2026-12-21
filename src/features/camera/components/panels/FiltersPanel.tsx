@@ -108,7 +108,18 @@ export function FiltersPanel(p: Props) {
       {/* Grid */}
       <PanelSection title={query ? `النتائج (${filtered.length})` : "معاينة الفلاتر"}>
         {filtered.length === 0 ? (
-          <p className="py-6 text-center text-xs text-white/50">لا توجد نتائج</p>
+          <div className="py-6 text-center text-xs text-white/50">
+            <p>لا توجد نتائج</p>
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="glass-chip mt-3 rounded-full px-3 py-1.5 text-[11px] font-semibold text-white/80"
+              >
+                مسح البحث
+              </button>
+            )}
+          </div>
         ) : (
           <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
             {filtered.map((f) => (
