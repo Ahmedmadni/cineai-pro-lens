@@ -19,5 +19,6 @@
 - [x] Prevent overlapping face detections and stale results with an in-flight guard and teardown check.
 - [x] Harden photo coach image preparation and verify its upload flow with a real AI Gateway assessment.
 - [x] Verify camera opening and settings on desktop and phone layouts with a browser test-camera stream; no runtime errors or horizontal overflow.
+- [x] Add clear loading and empty-gallery states to the main camera screen; six state tests pass and phone preview confirms the startup hint, the empty message, its back button, and the grid returning after the first capture.
 
 Physical Android camera, battery and thermal measurements remain device-only checks, not verified by the browser test stream.

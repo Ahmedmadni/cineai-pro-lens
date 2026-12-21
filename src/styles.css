@@ -90,6 +90,11 @@
 @layer base {
   * { border-color: var(--color-border); }
 
+  :is(a, button):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+
   html { direction: rtl; }
 
   body {

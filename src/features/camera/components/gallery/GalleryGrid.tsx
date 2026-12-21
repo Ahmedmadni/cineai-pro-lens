@@ -4,7 +4,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X, Search, Star, Video, Image as ImageIcon, HardDrive, CheckSquare, Square, ArchiveRestore, FolderCog, Tags, CalendarRange } from "lucide-react";
 import type { Capture } from "../../types";
-import { useGalleryLibrary, useStorageEstimate } from "../../engine/gallery/useGalleryLibrary";
+import { useGalleryLibrary } from "../../engine/gallery/useGalleryLibrary";
+import { useGalleryStorage } from "../../engine/gallery/useGalleryStorage";
+import { formatStorageBytes } from "../../engine/gallery/galleryStorage";
+import { Button } from "@/components/ui/button";
 import { filterGallery, galleryAlbums, galleryDayKey, galleryDayLabel, type GalleryFilter, type GalleryDateRange, type GallerySort, type GalleryQuery } from "../../engine/gallery/galleryQuery";
 import type { GalleryEntry } from "../../engine/gallery/store";
 import { GalleryBulkActions } from "./GalleryBulkActions";
@@ -15,6 +18,7 @@ import { AlbumManager } from "./AlbumManager";
 import { TagManager } from "./TagManager";
 import { SelectedTagEditor } from "./SelectedTagEditor";
 import { GalleryDateOptions } from "./GalleryDateOptions";
+import { GalleryStorage } from "./GalleryStorage";
 
 type Filter = GalleryFilter;
 
@@ -24,15 +28,11 @@ type Props = {
   onOpen: (c: Capture, query: GalleryQuery) => void;
 };
 
-const fmtBytes = (b: number) => {
-  if (!b) return "0 MB";
-  const mb = b / 1024 / 1024;
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(0)} MB`;
-};
-
 export function GalleryGrid({ captures, onClose, onOpen }: Props) {
   const lib = useGalleryLibrary();
-  const storage = useStorageEstimate();
+  const storage = useGalleryStorage();
+  const [showStorage, setShowStorage] = useState(false);
+  const storageOpenerRef = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [album, setAlbum] = useState<string | null | undefined>(undefined);
@@ -254,20 +254,12 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
         if (tag === source) setTag(target ?? undefined);
         setSelected(new Set()); setNotice(null);
       }} />}
-      {storage && (
-        <div className="flex items-center gap-2 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[10px] text-white/50">
-          <HardDrive className="h-3.5 w-3.5" />
-          <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/10">
-            <div
-              className="h-full bg-primary"
-              style={{ width: `${storage.quota ? Math.min(100, (storage.usage / storage.quota) * 100) : 0}%` }}
-            />
-          </div>
-          <span>
-            {fmtBytes(storage.usage)} / {fmtBytes(storage.quota)}
-          </span>
-        </div>
-      )}
+      <div className="shrink-0 px-3 py-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <Button type="button" variant="camera" aria-label="مساحة التخزين" onClick={event => { storageOpenerRef.current = event.currentTarget; setShowStorage(true); }} className="h-auto min-h-10 w-full gap-2 whitespace-normal rounded-xl bg-camera-control px-3 py-2 text-xs">
+          <HardDrive className="size-4 shrink-0" /><span className="min-w-0">مساحة التخزين · {storage.loading ? "جارٍ قراءة التقدير…" : storage.estimate?.status === "ready" ? <bdi>{formatStorageBytes(storage.estimate.usage)} / {formatStorageBytes(storage.estimate.quota)}</bdi> : "التقدير غير متاح"}</span>
+        </Button>
+      </div>
+      {showStorage && <GalleryStorage captures={captures} matches={filtered} storage={storage} returnFocus={storageOpenerRef.current} onClose={() => setShowStorage(false)} />}
     </div>
   );
 }
