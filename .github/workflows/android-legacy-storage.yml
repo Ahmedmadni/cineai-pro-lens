@@ -39,15 +39,26 @@ jobs:
       - name: Build web bundle + sync Android
         run: bun run android:sync
 
+      - name: Cache Gradle dependency downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.gradle/caches/modules-2/metadata-*
+          key: cineai-gradle-deps-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('bun.lock', 'android/**/*.gradle*', 'android/**/gradle.properties', 'android/**/gradle-wrapper.properties', 'android/**/*.versions.toml') }}
+
+      - name: Verify Maven Central retry behavior
+        run: bash scripts/test-gradle-maven-retry.sh
+
       - name: Build debug APK
-        run: bash ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        run: bash ../scripts/gradle-maven-retry.sh bash ./gradlew testDebugUnitTest assembleDebug --no-daemon
         working-directory: android
 
       # Scope instrumentation to the app. Unqualified assembleDebugAndroidTest
       # also builds generated Cordova library tests with unrelated dependencies.
       - name: Compile app instrumentation APK
         run: |
-          bash ./gradlew :app:assembleDebugAndroidTest --no-daemon
+          bash ../scripts/gradle-maven-retry.sh bash ./gradlew :app:assembleDebugAndroidTest --no-daemon
           test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
         working-directory: android
 
