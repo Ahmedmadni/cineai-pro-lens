@@ -156,7 +156,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
         <button type="button" onClick={() => setShowTags(true)} aria-label="إدارة الوسوم" className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-white/70"><Tags className="h-3.5 w-3.5" /> الوسوم</button>
         {tag && <button type="button" aria-label="مسح فلتر الوسم" onClick={() => setTag(undefined)} className="flex shrink-0 items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs text-primary-foreground"><span className="max-w-32 truncate">{tag}</span><X className="h-3 w-3" /></button>}
         {hasDateOptions && <button type="button" aria-label="مسح التاريخ والترتيب" onClick={() => { setDateRange({ from: "", to: "" }); setSort("newest"); }} className="flex shrink-0 items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs text-primary-foreground"><span>{dateRange.from || dateRange.to ? `${dateRange.from || "البداية"} — ${dateRange.to || "النهاية"} · ` : ""}{sort === "oldest" ? "الأقدم أولًا" : "الأحدث أولًا"}</span><X className="h-3 w-3" /></button>}
-        <span className="mr-auto shrink-0 text-[10px] text-white/40">{filtered.length} عنصر</span>
+        <span aria-live="polite" aria-atomic="true" className="mr-auto shrink-0 text-[10px] text-white/40">{filtered.length} عنصر</span>
       </div>
 
       <div className="flex items-center gap-2 px-3 pb-3">
