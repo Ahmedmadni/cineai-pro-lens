@@ -30,8 +30,9 @@ export function ToolDock({ orientation, active, onOpen }: Props) {
       className={
         isLandscape
           ? "z-20 flex flex-col items-center gap-2 px-2 py-3"
-          : "z-20 flex items-center justify-around gap-1 px-3 pt-3 pb-1.5"
+          : "z-20 flex items-center justify-start gap-1 overflow-x-auto px-3 pt-3 pb-1.5 sm:justify-around [&::-webkit-scrollbar]:hidden"
       }
+      style={isLandscape ? undefined : { scrollbarWidth: "none" }}
     >
       {TOOLS.map(({ id, label, Icon }) => {
         const on = active === id;
