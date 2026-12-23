@@ -222,7 +222,7 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
                     {c.type === "photo" ? (
                       <img src={c.url} alt="" loading="lazy" className="h-full w-full object-cover" />
                     ) : (
-                      <video src={c.url} muted preload="metadata" className="h-full w-full object-cover" />
+                      <video src={c.url} muted preload="none" className="h-full w-full object-cover" />
                     )}
                     {c.type === "video" && (
                       <Video className="absolute bottom-1 right-1 h-3.5 w-3.5 text-white drop-shadow" />
