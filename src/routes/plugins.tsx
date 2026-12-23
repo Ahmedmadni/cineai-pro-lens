@@ -36,7 +36,7 @@ function PluginsPage() {
       <main className="mx-auto grid max-w-3xl gap-4 p-4 sm:grid-cols-2">
         {entries.length === 0 && <p className="text-sm text-white/50">لا توجد إضافات مثبتة.</p>}
         {entries.map((e) => (
-          <article key={e.plugin.id} className="overflow-hidden rounded-2xl border border-white/10 bg-white/5">
+          <article key={e.plugin.id} className="overflow-hidden rounded-2xl border border-white/10 bg-white/5 [contain-intrinsic-size:auto_380px] [content-visibility:auto]">
             {e.plugin.image ? (
               <img src={e.plugin.image} alt={e.plugin.name} loading="lazy" width={992} height={672} className="aspect-[3/2] w-full object-cover" />
             ) : (
