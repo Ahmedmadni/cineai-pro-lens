@@ -29,29 +29,32 @@ export function AIPanel(p: Props) {
       </PanelSection>
 
       {p.onComputational && (
-        <PanelSection title="التصوير الحاسوبي (Multi-Frame)">
-          <div className="grid grid-cols-2 gap-2">
-            <AIBtn icon={<Sun className="h-4 w-4" />}      label="Smart HDR" disabled={busy} onClick={() => p.onComputational!("smart-hdr")} />
-            <AIBtn icon={<Moon className="h-4 w-4" />}     label="Night"     disabled={busy} onClick={() => p.onComputational!("night")} />
-            <AIBtn icon={<Maximize2 className="h-4 w-4" />} label="Super-Res 2×" disabled={busy} onClick={() => p.onComputational!("super-res")} />
-            <AIBtn icon={<Layers className="h-4 w-4" />}   label="Detail"    disabled={busy} onClick={() => p.onComputational!("detail-recovery")} />
-            <AIBtn icon={<Zap className="h-4 w-4" />}      label="Motion Freeze" disabled={busy} onClick={() => p.onComputational!("motion-freeze")} />
-          </div>
-          {busy && p.computationalProgress && (
-            <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-2">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-                <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(p.computationalProgress.p * 100)}%` }} />
-              </div>
-              <span className="text-[10px] font-bold uppercase text-white/80">{p.computationalProgress.label}</span>
-              <button aria-label="إلغاء" onClick={p.onCancelComputational} className="rounded-full p-1 text-white/70 hover:text-white">
-                <X className="h-3.5 w-3.5" />
-              </button>
+        <div aria-busy={busy}>
+          <PanelSection title="التصوير الحاسوبي (Multi-Frame)">
+            <div className="grid grid-cols-2 gap-2">
+              <AIBtn icon={<Sun className="h-4 w-4" />}      label="Smart HDR" disabled={busy} onClick={() => p.onComputational!("smart-hdr")} />
+              <AIBtn icon={<Moon className="h-4 w-4" />}     label="Night"     disabled={busy} onClick={() => p.onComputational!("night")} />
+              <AIBtn icon={<Maximize2 className="h-4 w-4" />} label="Super-Res 2×" disabled={busy} onClick={() => p.onComputational!("super-res")} />
+              <AIBtn icon={<Layers className="h-4 w-4" />}   label="Detail"    disabled={busy} onClick={() => p.onComputational!("detail-recovery")} />
+              <AIBtn icon={<Zap className="h-4 w-4" />}      label="Motion Freeze" disabled={busy} onClick={() => p.onComputational!("motion-freeze")} />
             </div>
-          )}
-          <p className="mt-2 text-[11px] text-white/50">
-            يلتقط سلسلة إطارات ويدمجها لجودة تفوق اللقطة الواحدة.
-          </p>
-        </PanelSection>
+            {busy && p.computationalProgress && (
+              <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-2">
+                <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-primary motion-reduce:animate-none" />
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                  <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(p.computationalProgress.p * 100)}%` }} />
+                </div>
+                <span className="text-[10px] font-bold uppercase text-white/80">{p.computationalProgress.label}</span>
+                <button aria-label="إلغاء" onClick={p.onCancelComputational} className="rounded-full p-1 text-white/70 hover:text-white">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+            <p className="mt-2 text-[11px] text-white/50">
+              يلتقط سلسلة إطارات ويدمجها لجودة تفوق اللقطة الواحدة.
+            </p>
+          </PanelSection>
+        </div>
       )}
 
       <PanelSection title="تأثيرات AI (مباشرة)">
