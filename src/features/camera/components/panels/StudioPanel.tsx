@@ -230,8 +230,8 @@ function TemplatesTab() {
             <div key={t.id} className="flex items-center justify-between rounded-xl bg-white/5 px-2 py-1.5 text-[11px]">
               <span className="truncate text-white/80">{t.name} <span className="text-white/40">· {t.kind}</span></span>
               <div className="flex items-center gap-1">
-                <button onClick={() => { Templates.toggleFavorite(t.id); refresh(); }} className="rounded-full px-2 py-0.5 text-[10px] text-primary">{t.favorite ? "★" : "☆"}</button>
-                <button onClick={() => { Templates.remove(t.id); refresh(); }} className="rounded-full px-2 py-0.5 text-[10px] text-red-400"><Trash2 className="h-3 w-3" /></button>
+                <button aria-label={t.favorite ? "إزالة القالب من المفضلة" : "إضافة القالب إلى المفضلة"} onClick={() => { Templates.toggleFavorite(t.id); refresh(); }} className="rounded-full px-2 py-0.5 text-[10px] text-primary">{t.favorite ? "★" : "☆"}</button>
+                <button aria-label={`حذف القالب ${t.name}`} onClick={() => { Templates.remove(t.id); refresh(); }} className="rounded-full px-2 py-0.5 text-[10px] text-red-400"><Trash2 className="h-3 w-3" /></button>
               </div>
             </div>
           ))}
@@ -275,8 +275,8 @@ function AssetsTab() {
             <div key={a.id} className="flex items-center justify-between rounded-xl bg-white/5 px-2 py-1.5 text-[11px]">
               <span className="truncate text-white/80">{a.name} <span className="text-white/40">· {a.kind}</span></span>
               <div className="flex items-center gap-1">
-                <button onClick={() => { AssetLibrary.toggleFavorite(a.id); refresh(); }} className="rounded-full px-2 py-0.5 text-[10px] text-primary">{a.favorite ? "★" : "☆"}</button>
-                <button onClick={() => { AssetLibrary.remove(a.id); refresh(); }} className="rounded-full px-2 py-0.5 text-[10px] text-red-400"><Trash2 className="h-3 w-3" /></button>
+                <button aria-label={a.favorite ? "إزالة الأصل من المفضلة" : "إضافة الأصل إلى المفضلة"} onClick={() => { AssetLibrary.toggleFavorite(a.id); refresh(); }} className="rounded-full px-2 py-0.5 text-[10px] text-primary">{a.favorite ? "★" : "☆"}</button>
+                <button aria-label={`حذف الأصل ${a.name}`} onClick={() => { AssetLibrary.remove(a.id); refresh(); }} className="rounded-full px-2 py-0.5 text-[10px] text-red-400"><Trash2 className="h-3 w-3" /></button>
               </div>
             </div>
           ))}
@@ -297,8 +297,8 @@ function QueueTab({
   return (
     <PanelSection title={`طابور المهام (${jobs.length})`}>
       <div className="mb-2 flex gap-2">
-        <button onClick={onPause}  className="glass-chip flex-1 rounded-xl py-1.5 text-[11px] text-white/80"><Pause className="mx-auto h-3.5 w-3.5" /></button>
-        <button onClick={onResume} className="glass-chip flex-1 rounded-xl py-1.5 text-[11px] text-white/80"><Play  className="mx-auto h-3.5 w-3.5" /></button>
+        <button onClick={onPause} aria-label="إيقاف الطابور مؤقتًا" className="glass-chip flex-1 rounded-xl py-1.5 text-[11px] text-white/80"><Pause className="mx-auto h-3.5 w-3.5" /></button>
+        <button onClick={onResume} aria-label="استئناف الطابور" className="glass-chip flex-1 rounded-xl py-1.5 text-[11px] text-white/80"><Play  className="mx-auto h-3.5 w-3.5" /></button>
       </div>
       <div className="flex flex-col gap-1">
         {jobs.length === 0 && <div className="text-[11px] text-white/40">لا مهام نشطة.</div>}
@@ -319,10 +319,10 @@ function QueueTab({
                 <button onClick={() => onRetry(j.id)} className="glass-chip rounded-full px-2 py-0.5 text-[10px]"><RotateCcw aria-hidden="true" className="inline h-3 w-3" /> إعادة المحاولة</button>
               )}
               {(j.status === "pending" || j.status === "running") && (
-                <button onClick={() => onCancel(j.id)} className="glass-chip rounded-full px-2 py-0.5 text-[10px] text-red-300"><X className="inline h-3 w-3" /></button>
+                <button aria-label="إلغاء المهمة" onClick={() => onCancel(j.id)} className="glass-chip rounded-full px-2 py-0.5 text-[10px] text-red-300"><X className="inline h-3 w-3" /></button>
               )}
               {(j.status === "done" || j.status === "cancelled" || j.status === "error") && (
-                <button onClick={() => onRemove(j.id)} className="glass-chip rounded-full px-2 py-0.5 text-[10px]"><Trash2 className="inline h-3 w-3" /></button>
+                <button aria-label="إزالة المهمة من الطابور" onClick={() => onRemove(j.id)} className="glass-chip rounded-full px-2 py-0.5 text-[10px]"><Trash2 className="inline h-3 w-3" /></button>
               )}
             </div>
             {j.status === "error" && <div role="alert" className="mt-1 text-[10px] text-red-300">تعذر إكمال المهمة. اضغط «إعادة المحاولة» للمحاولة مجددًا.</div>}
