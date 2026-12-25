@@ -1,5 +1,6 @@
 // Wave C4 — Smart filter recommendations driven by the live scene classifier.
 import { useEffect, useRef, useState } from "react";
+import { startVisibleSampler } from "../../hooks/visibleSampler";
 import { analyzeScene } from "../computational/sceneClassifier";
 import type { SceneReport, SceneTag } from "../computational/types";
 import { pluginRegistry } from "../plugins/registry";
@@ -65,10 +66,11 @@ export function useFilterRecommendations(enabled = true, intervalMs = 3000, vide
     primeLocation();
     const tick = () => {
       if (document.hidden || !ctx) return;
-      const v = videoRef?.current ?? document.querySelector<HTMLVideoElement>("video[data-camera-preview]");
-      if (!v || v.readyState < 2 || !v.videoWidth) return;
+      const v = videoRef ? videoRef.current : document.querySelector<HTMLVideoElement>("video[data-camera-preview]");
+      if (!v || v.readyState < 2 || !v.videoWidth || !v.videoHeight) return;
       try {
-        canvas.height = Math.max(1, Math.round(canvas.width * v.videoHeight / v.videoWidth));
+        const height = Math.max(1, Math.round(canvas.width * v.videoHeight / v.videoWidth));
+        if (canvas.height !== height) canvas.height = height;
         ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
         const sc = getShootContext();
         const ck = `${sc.phase}|${sc.season}|${sc.usingLocation}`;
@@ -79,8 +81,7 @@ export function useFilterRecommendations(enabled = true, intervalMs = 3000, vide
       } catch { /* tainted or not ready */ }
     };
     tick();
-    const t = window.setInterval(tick, intervalMs);
-    return () => window.clearInterval(t);
+    return startVisibleSampler(document, tick, intervalMs);
   }, [enabled, intervalMs, videoRef]);
   return { list, ctx };
 }
