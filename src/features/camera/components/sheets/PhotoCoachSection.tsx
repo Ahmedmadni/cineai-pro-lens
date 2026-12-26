@@ -68,10 +68,10 @@ export function PhotoCoachSection() {
     <Section title={localOnly ? "مدرب الصور المحلي" : "مدرب الصور بالذكاء الاصطناعي"}>
       <p className="mb-3 text-xs text-muted-foreground">{localOnly ? "تحليل تقريبي للإضاءة والحدة على الجهاز دون رفع الصورة." : "تُرسل الصورة للتحليل عبر الإنترنت عند اختيارها؛ وفي وضع عدم الاتصال يُستخدم التقييم المحلي."}</p>
       <div className="flex gap-2">
-        <Button variant="secondary" disabled={busy} onClick={() => captureRef.current?.click()} className="h-10 flex-1">
+        <Button variant="secondary" disabled={busy} aria-busy={busy} onClick={() => captureRef.current?.click()} className="h-10 flex-1">
           <Camera className="h-4 w-4" /> التقاط
         </Button>
-        <Button variant="secondary" disabled={busy} onClick={() => uploadRef.current?.click()} className="h-10 flex-1">
+        <Button variant="secondary" disabled={busy} aria-busy={busy} onClick={() => uploadRef.current?.click()} className="h-10 flex-1">
           <Upload className="h-4 w-4" /> رفع
         </Button>
       </div>
