@@ -144,6 +144,22 @@ function load<T>(key: string, fallback: T): T {
   }
 }
 
+/** Presets are a list, not a settings object. Older builds spread a parsed
+ * array into an object with numeric keys on hydration and saved it back.
+ * Restore that specific legacy shape so previously saved presets are visible. */
+export function decodeSavedPresets(raw: string | null): Preset[] {
+  try {
+    const value: unknown = JSON.parse(raw ?? "[]");
+    if (Array.isArray(value)) return value as Preset[];
+    if (!value || typeof value !== "object") return [];
+    const keys = Object.keys(value);
+    if (!keys.every((key, index) => key === String(index))) return [];
+    return Object.values(value) as Preset[];
+  } catch {
+    return [];
+  }
+}
+
 function save(key: string, value: unknown) {
   if (typeof window === "undefined") return;
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* quota */ }
@@ -157,7 +173,9 @@ export function useSettingsStore() {
   useEffect(() => {
     const loaded = load(STORAGE_KEY, DEFAULT_SETTINGS);
     setSettings({ ...loaded, colorSpace: webWorkingSpace(loaded.colorSpace) });
-    setPresets(load<Preset[]>(PRESETS_KEY, []));
+    let rawPresets: string | null = null;
+    try { rawPresets = localStorage.getItem(PRESETS_KEY); } catch { /* unavailable */ }
+    setPresets(decodeSavedPresets(rawPresets));
     setHydrated(true);
   }, []);
 
