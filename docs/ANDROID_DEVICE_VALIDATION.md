@@ -25,6 +25,10 @@ The original seven checks cover package identity, native activity visibility and
 - Additional instrumentation covers verified MediaStore image/video publication and rollback, H.264 synthetic-frame decoding after export, AAC/AVC presentation timestamp preservation, JPEG and opaque DNG byte transport, RAW export retry recovery after name conflicts and deletion, and concurrent same-process export deduplication.
 - Synthetic fixtures do not establish sensor RAW decoding, microphone recording, lip sync during capture, physical-device performance, or cross-process export safety. The production signing and physical-device acceptance gates remain open.
 
+### Installed camera UI interaction gate
+
+The Android 15 emulator test suite also opens the installed app, queries the bundled WebView for the camera's actual accessible gallery button, and checks that clicking it opens and closes the gallery. It accepts either the empty-library overlay or the gallery browser when the camera stream is unavailable. This requires React hydration (a static HTML shell alone cannot pass). It does not simulate a physical touch, capture a sensor image, or prove all screens work offline.
+
 ## Physical device acceptance
 
 Record Android version, model, camera ID, supported formats and result. Mark unsupported capabilities separately from failures.
