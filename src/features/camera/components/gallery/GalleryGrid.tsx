@@ -192,7 +192,18 @@ export function GalleryGrid({ captures, onClose, onOpen }: Props) {
 
       <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {groups.length === 0 && (
-          <p className="py-16 text-center text-sm text-white/40">لا توجد عناصر مطابقة</p>
+          <div className="py-16 text-center text-sm text-white/40">
+            <p>لا توجد عناصر مطابقة</p>
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="glass-chip mt-3 rounded-full px-3 py-1.5 text-xs font-semibold text-white/80"
+              >
+                مسح البحث
+              </button>
+            )}
+          </div>
         )}
         {groups.map(([key, items]) => (
           <section key={key} className="mb-5">
