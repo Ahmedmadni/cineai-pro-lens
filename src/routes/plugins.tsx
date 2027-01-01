@@ -38,7 +38,7 @@ function PluginsPage() {
         {entries.map((e) => (
           <article key={e.plugin.id} className="overflow-hidden rounded-2xl border border-white/10 bg-white/5 [contain-intrinsic-size:auto_380px] [content-visibility:auto]">
             {e.plugin.image ? (
-              <img src={e.plugin.image} alt={e.plugin.name} loading="lazy" width={992} height={672} className="aspect-[3/2] w-full object-cover" />
+              <img src={e.plugin.image} alt={e.plugin.name} loading="lazy" decoding="async" width={992} height={672} className="aspect-[3/2] w-full object-cover" />
             ) : (
               <div className="grid aspect-[3/2] place-items-center bg-white/5"><Puzzle className="h-10 w-10 text-white/40" /></div>
             )}
