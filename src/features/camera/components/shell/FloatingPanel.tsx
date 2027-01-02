@@ -98,7 +98,7 @@ export function FloatingPanel({ title, icon, orientation, onClose, children }: P
             <button
               onClick={handleClose}
               aria-label="إغلاق"
-              className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white transition hover:bg-white/15 active:scale-90"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/10 text-white transition hover:bg-white/15 active:scale-90"
             >
               <X className="h-4 w-4" />
             </button>
